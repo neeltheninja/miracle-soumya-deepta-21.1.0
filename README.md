@@ -2,26 +2,6 @@
 
 Reproducible shot editing and finishing for Manto. The workflow is **`miracle-soumya-deepta`**. Its launcher is [miracle-soumya-deepta.md](miracle-soumya-deepta.md). Frame comparisons, shot groups and still reviews open in **Manto Artifacts**. GitHub hosts only code, configuration, tests and documentation. No personal footage, live media bindings, external UI hosting, paid SDK, model weights or credentials belong in this repository.
 
-## Publish this folder on GitHub
-
-1. Create an **empty public repository**, with no generated README, license, templates or gitignore. Its repository name can be any valid name. The launcher filename and command name stay `miracle-soumya-deepta`.
-2. Extract the release ZIP in an empty folder. Put its contents at the **repository root**. Include `.gitignore` and `.gitattributes`. Do not upload the ZIP itself or nest the folder inside the repository. Do not rename, reformat or edit any files before the first push. No substitutions in the launcher are necessary.
-3. Use GitHub Desktop to commit all the extracted files and publish, or run the commands below in the extracted folder. Replace only `OWNER` and `REPOSITORY` in the command.
-4. Send Manto the **public repository URL**. Manto can resolve its current commit, compare the exact file manifest against the separately supplied release, and prepare a pinned launcher. The installation is a separate approval step. A public GitHub repository does **not** publish a Manto skill to the workspace.
-
-```sh
-python3 -I -B -S tools/verify.py
-git init -b main
-git add --all
-git status --short
-git commit -m 'Miracle Edit 21.1.0'
-git remote add origin https://github.com/OWNER/REPOSITORY.git
-git push -u origin main
-git rev-parse HEAD
-```
-
-Use the clean HTTPS repo link, not a folder link or a link with credentials. After the first push, keep the pinned release reachable. If you intentionally change it, test and approve a **new release**; the deployed skill does not update itself when a branch moves.
-
 ## Reproducible checkout
 
 A public source copy has `AUTO` for both Git binding fields. This avoids trying to include a commit's own SHA in its contents. To create a deployment copy yourself, use a **fresh clone with its public HTTPS origin**, check the manifest against the originally received fingerprint, then run:
