@@ -1,0 +1,16 @@
+[project]
+name = "miracle-edit-engine"
+version = "21.1.0"
+description = "Shot-preserving video postproduction and review, with a separate host handoff."
+requires-python = ">=3.12"
+dependencies = ["numpy>=2.3", "opencv-python-headless>=4.12", "Pillow>=12"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 105
+
+[tool.ruff.lint]
+select = ["E9", "F", "I"]

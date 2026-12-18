@@ -1,0 +1,800 @@
+# Command reference
+
+Generated from the installed parser. Run from a job directory. Artifacts live outside the release. See FIELD_GUIDE.md for input contracts.
+
+[doctor](#doctor) · [selftest](#selftest) · [probe](#probe) · [normalize](#normalize) · [plan](#plan) · [auto-roi](#auto-roi) · [last-frame](#last-frame) · [cut-windows](#cut-windows) · [stitch-windows](#stitch-windows) · [sketch](#sketch) · [isolate](#isolate) · [lock-kf](#lock-kf) · [fuse-keyframes](#fuse-keyframes) · [regions](#regions) · [track](#track) · [finish](#finish) · [smart-seam](#smart-seam) · [local-fx](#local-fx) · [splice](#splice) · [mux-stems](#mux-stems) · [audit](#audit) · [review](#review) · [catalog](#catalog) · [batch](#batch) · [sheet](#sheet) · [retakes](#retakes)
+
+## doctor
+
+```text
+usage: miracle doctor [-h] [--out-json OUT_JSON]
+
+Inspect local media capabilities
+
+options:
+  -h, --help           show this help message and exit
+  --out-json OUT_JSON
+```
+
+## selftest
+
+```text
+usage: miracle selftest [-h] [--fast] [--out-json OUT_JSON]
+
+Run portable fixtures
+
+options:
+  -h, --help           show this help message and exit
+  --fast
+  --out-json OUT_JSON
+```
+
+## probe
+
+```text
+usage: miracle probe [-h] [--out-json OUT_JSON] [--cuts CUTS] input
+
+Measure presentation timestamps, color, tracks and propose cuts
+
+positional arguments:
+  input
+
+options:
+  -h, --help           show this help message and exit
+  --out-json OUT_JSON
+  --cuts CUTS
+```
+
+## normalize
+
+```text
+usage: miracle normalize [-h] --output OUTPUT [--fps FPS] [--keep-10bit]
+                         [--tone-map] [--audio {copy,none,aac}]
+                         input
+
+Bake orientation, square pixels and CFR. Tone mapping is explicit.
+
+positional arguments:
+  input
+
+options:
+  -h, --help            show this help message and exit
+  --output OUTPUT
+  --fps FPS
+  --keep-10bit
+  --tone-map
+  --audio {copy,none,aac}
+                        copy all tracks; never silently transcode
+```
+
+Defaults: `--audio copy`
+
+## plan
+
+```text
+usage: miracle plan [-h] --source SOURCE --brief BRIEF [--roi-meta ROI_META]
+                    [--out-json OUT_JSON] [--guides GUIDES [GUIDES ...]]
+                    [--board BOARD [BOARD ...]]
+
+Validate one brief against one clip. This never sends media.
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --brief BRIEF
+  --roi-meta ROI_META
+  --out-json OUT_JSON
+  --guides GUIDES [GUIDES ...]
+  --board BOARD [BOARD ...]
+```
+
+## auto-roi
+
+```text
+usage: miracle auto-roi [-h] --source SOURCE [--meta META] [--shots SHOTS]
+                        [--from-mask FROM_MASK] [--context CONTEXT]
+                        [--from-scout-orig FROM_SCOUT_ORIG]
+                        [--from-scout-edit FROM_SCOUT_EDIT] [--window WINDOW]
+                        [--force-ar FORCE_AR] [--pack-fps PACK_FPS]
+                        [--anchor-frames ANCHOR_FRAMES] [--follow]
+                        [--scout-only] [--full-frame] [--active-only]
+                        [--keep-10bit] [--require-ltx] [--native]
+                        [--n-anchors N_ANCHORS] [--max-short MAX_SHORT]
+                        [--margin MARGIN] [--pad-min-s PAD_MIN_S]
+                        [--out-dir OUT_DIR]
+
+Cut editorial spans; build full shots, native regions or tracking crops
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --meta META
+  --shots SHOTS
+  --from-mask FROM_MASK
+  --context CONTEXT
+  --from-scout-orig FROM_SCOUT_ORIG
+  --from-scout-edit FROM_SCOUT_EDIT
+  --window WINDOW
+  --force-ar FORCE_AR
+  --pack-fps PACK_FPS
+  --anchor-frames ANCHOR_FRAMES
+  --follow
+  --scout-only
+  --full-frame
+  --active-only
+  --keep-10bit
+  --require-ltx
+  --native
+  --n-anchors N_ANCHORS
+  --max-short MAX_SHORT
+  --margin MARGIN
+  --pad-min-s PAD_MIN_S
+  --out-dir OUT_DIR
+```
+
+Defaults: `--n-anchors 4`, `--max-short 720`, `--margin 112`, `--out-dir prep`
+
+## last-frame
+
+```text
+usage: miracle last-frame [-h] --video VIDEO --output OUTPUT [--frame FRAME]
+
+Read a zero-based index; negative values count from end
+
+options:
+  -h, --help       show this help message and exit
+  --video VIDEO
+  --output OUTPUT
+  --frame FRAME
+```
+
+Defaults: `--frame -1`
+
+## cut-windows
+
+```text
+usage: miracle cut-windows [-h] --source SOURCE
+                           [--window-frames WINDOW_FRAMES] [--overlap OVERLAP]
+                           [--out-dir OUT_DIR]
+
+Balanced overlapping windows with exact correspondence
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --window-frames WINDOW_FRAMES
+  --overlap OVERLAP
+  --out-dir OUT_DIR
+```
+
+Defaults: `--window-frames 220`, `--overlap 12`, `--out-dir windows`
+
+## stitch-windows
+
+```text
+usage: miracle stitch-windows [-h] --source SOURCE --windows-json WINDOWS_JSON
+                              --output OUTPUT --clips CLIPS [CLIPS ...]
+                              [--archival] [--keep-10bit] [--report REPORT]
+                              [--max-join MAX_JOIN] [--audio {copy,none,aac}]
+                              [--join {cut,blend}]
+
+Join aligned windows once at a low-cost matching instant
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --windows-json WINDOWS_JSON
+  --output OUTPUT
+  --clips CLIPS [CLIPS ...]
+  --archival
+  --keep-10bit
+  --report REPORT
+  --max-join MAX_JOIN
+  --audio {copy,none,aac}
+                        copy all tracks; never silently transcode
+  --join {cut,blend}
+```
+
+Defaults: `--max-join 12.0`, `--audio copy`, `--join cut`
+
+## sketch
+
+```text
+usage: miracle sketch [-h] [--coords-out COORDS_OUT] [--sketch-out SKETCH_OUT]
+                      [--sketch-spec SKETCH_SPEC] [--measure MEASURE]
+                      [--out OUT]
+                      src
+
+Clean input, separate cue sheet, optional swatch measurements
+
+positional arguments:
+  src
+
+options:
+  -h, --help            show this help message and exit
+  --coords-out COORDS_OUT
+  --sketch-out SKETCH_OUT
+  --sketch-spec SKETCH_SPEC
+  --measure MEASURE
+  --out OUT
+```
+
+## isolate
+
+```text
+usage: miracle isolate [-h] [--preview-jpg PREVIEW_JPG] [--box BOX]
+                       [--match-aspect MATCH_ASPECT] [--keep-position]
+                       [--alpha-thresh ALPHA_THRESH] [--t T]
+                       [--mode {auto,scrub_rgba,flat_lay,crop_box}]
+                       src out_rgba
+
+Prepare a flat-lay, RGBA cutout or crop
+
+positional arguments:
+  src
+  out_rgba
+
+options:
+  -h, --help            show this help message and exit
+  --preview-jpg PREVIEW_JPG
+  --box BOX
+  --match-aspect MATCH_ASPECT
+  --keep-position
+  --alpha-thresh ALPHA_THRESH
+  --t T
+  --mode {auto,scrub_rgba,flat_lay,crop_box}
+```
+
+Defaults: `--alpha-thresh 2`, `--t 22.0`, `--mode auto`
+
+## lock-kf
+
+```text
+usage: miracle lock-kf [-h] --edited EDITED --output OUTPUT [--base BASE]
+                       [--original ORIGINAL] [--prev-mask PREV_MASK]
+                       [--occluder-matte OCCLUDER_MATTE]
+                       [--edit-mask EDIT_MASK] [--effect-mask EFFECT_MASK]
+                       [--protect-mask PROTECT_MASK] [--roi-meta ROI_META]
+                       [--config CONFIG] [--report REPORT]
+                       [--mask-out MASK_OUT] [--zoom ZOOM] [--heatmap HEATMAP]
+                       [--retinex-detail] [--mirror-reach] [--allow-identical]
+                       [--mode {object,surface,lighting,quad,global}]
+
+Check registration and write a measured, native-size keyframe
+
+options:
+  -h, --help            show this help message and exit
+  --edited EDITED
+  --output OUTPUT
+  --base BASE
+  --original ORIGINAL
+  --prev-mask PREV_MASK
+  --occluder-matte OCCLUDER_MATTE
+  --edit-mask EDIT_MASK
+  --effect-mask EFFECT_MASK
+  --protect-mask PROTECT_MASK
+  --roi-meta ROI_META
+  --config CONFIG
+  --report REPORT
+  --mask-out MASK_OUT
+  --zoom ZOOM
+  --heatmap HEATMAP
+  --retinex-detail
+  --mirror-reach
+  --allow-identical
+  --mode {object,surface,lighting,quad,global}
+```
+
+Defaults: `--mode object`
+
+## fuse-keyframes
+
+```text
+usage: miracle fuse-keyframes [-h] --base BASE --output OUTPUT
+                              [--mask-out MASK_OUT] [--report REPORT] --edits
+                              EDITS [EDITS ...] [--masks MASKS [MASKS ...]]
+
+Join non-overlapping locked PNG layers
+
+options:
+  -h, --help            show this help message and exit
+  --base BASE
+  --output OUTPUT
+  --mask-out MASK_OUT
+  --report REPORT
+  --edits EDITS [EDITS ...]
+  --masks MASKS [MASKS ...]
+```
+
+## regions
+
+```text
+usage: miracle regions [-h] --source SOURCE --spec SPEC --output OUTPUT
+                       [--report REPORT] [--preview PREVIEW]
+                       [--hard-frames HARD_FRAMES]
+
+Make an independent editable region or witness track from authored keys
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --spec SPEC
+  --output OUTPUT
+  --report REPORT
+  --preview PREVIEW
+  --hard-frames HARD_FRAMES
+```
+
+## track
+
+```text
+usage: miracle track [-h] --source SOURCE --seeds SEEDS --output OUTPUT
+                     [--report REPORT] [--hidden HIDDEN] [--max-gap MAX_GAP]
+                     [--side SIDE]
+
+Bidirectional soft mask propagation from short-interval anchor mattes
+
+options:
+  -h, --help         show this help message and exit
+  --source SOURCE
+  --seeds SEEDS
+  --output OUTPUT
+  --report REPORT
+  --hidden HIDDEN
+  --max-gap MAX_GAP
+  --side SIDE
+```
+
+Defaults: `--max-gap 24`, `--side 720`
+
+## finish
+
+```text
+usage: miracle finish [-h] --source SOURCE --out-dir OUT_DIR
+                      [--audio {copy,none,aac}] [--scope-mask SCOPE_MASK]
+                      [--need-mask NEED_MASK] [--effect-mask EFFECT_MASK]
+                      [--protect-mask PROTECT_MASK]
+                      [--hard-frames HARD_FRAMES] [--quick] [--archival]
+                      [--keep-10bit] [--strict] [--compare] [--overwrite]
+                      [--albedo-mode] [--crf CRF] [--temporal TEMPORAL]
+                      [--restore-detail RESTORE_DETAIL]
+                      [--max-drift MAX_DRIFT] [--min-change MIN_CHANGE]
+                      --candidate CANDIDATE [--roi-meta ROI_META] [--roi ROI]
+                      [--active-span ACTIVE_SPAN] [--anchor ANCHOR]
+                      [--extra EXTRA [EXTRA ...]] [--mode {direct,window}]
+                      [--witness-mask WITNESS_MASK] [--focus-mask FOCUS_MASK]
+                      [--global-restyle] [--match-grade] [--retinex-detail]
+                      [--mirror-reach] [--full-frame-cand] [--preserve-text]
+                      [--no-ecc] [--candidate-as-source] [--localize]
+                      [--no-grade] [--allow-resize]
+                      [--caption-band CAPTION_BAND]
+                      [--scope-taper SCOPE_TAPER] [--trim-pad TRIM_PAD]
+                      [--minimum MINIMUM] [--split-min-frac SPLIT_MIN_FRAC]
+                      [--feather FEATHER] [--push PUSH] [--taper TAPER]
+                      [--seam-limit SEAM_LIMIT]
+                      [--change-threshold CHANGE_THRESHOLD]
+                      [--timing {auto,exact,uniform,stretch}]
+
+Conform a candidate without a moving silhouette seam
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --out-dir OUT_DIR
+  --audio {copy,none,aac}
+                        copy all tracks; never silently transcode
+  --scope-mask SCOPE_MASK
+  --need-mask NEED_MASK
+  --effect-mask EFFECT_MASK
+  --protect-mask PROTECT_MASK
+  --hard-frames HARD_FRAMES
+  --quick
+  --archival
+  --keep-10bit
+  --strict
+  --compare
+  --overwrite
+  --albedo-mode
+  --crf CRF
+  --temporal TEMPORAL
+  --restore-detail RESTORE_DETAIL
+  --max-drift MAX_DRIFT
+  --min-change MIN_CHANGE
+  --candidate CANDIDATE
+  --roi-meta ROI_META
+  --roi ROI
+  --active-span ACTIVE_SPAN
+  --anchor ANCHOR
+  --extra EXTRA [EXTRA ...]
+  --mode {direct,window}
+  --witness-mask WITNESS_MASK
+  --focus-mask FOCUS_MASK
+  --global-restyle
+  --match-grade
+  --retinex-detail
+  --mirror-reach
+  --full-frame-cand
+  --preserve-text
+  --no-ecc
+  --candidate-as-source
+  --localize
+  --no-grade
+  --allow-resize
+  --caption-band CAPTION_BAND
+  --scope-taper SCOPE_TAPER
+  --trim-pad TRIM_PAD
+  --minimum MINIMUM
+  --split-min-frac SPLIT_MIN_FRAC
+  --feather FEATHER
+  --push PUSH
+  --taper TAPER
+  --seam-limit SEAM_LIMIT
+  --change-threshold CHANGE_THRESHOLD
+  --timing {auto,exact,uniform,stretch}
+```
+
+Defaults: `--audio copy`, `--crf 14`, `--temporal 0.4`, `--restore-detail 0.5`, `--max-drift 12.0`, `--min-change 3.0`, `--caption-band (0.62, 1.0)`, `--minimum 6`, `--feather 56`, `--push 18`, `--taper 22`, `--seam-limit 18.0`, `--timing auto`
+
+## smart-seam
+
+```text
+usage: miracle smart-seam [-h] --source SOURCE --out-dir OUT_DIR
+                          [--audio {copy,none,aac}] [--scope-mask SCOPE_MASK]
+                          [--need-mask NEED_MASK] [--effect-mask EFFECT_MASK]
+                          [--protect-mask PROTECT_MASK]
+                          [--hard-frames HARD_FRAMES] [--quick] [--archival]
+                          [--keep-10bit] [--strict] [--compare] [--overwrite]
+                          [--albedo-mode] [--crf CRF] [--temporal TEMPORAL]
+                          [--restore-detail RESTORE_DETAIL]
+                          [--max-drift MAX_DRIFT] [--min-change MIN_CHANGE]
+                          --candidate CANDIDATE [--roi-meta ROI_META]
+                          [--roi ROI] [--active-span ACTIVE_SPAN]
+                          [--anchor ANCHOR] [--extra EXTRA [EXTRA ...]]
+                          [--mode {direct,window}]
+                          [--witness-mask WITNESS_MASK]
+                          [--focus-mask FOCUS_MASK] [--global-restyle]
+                          [--match-grade] [--retinex-detail] [--mirror-reach]
+                          [--full-frame-cand] [--preserve-text] [--no-ecc]
+                          [--candidate-as-source] [--localize] [--no-grade]
+                          [--allow-resize] [--caption-band CAPTION_BAND]
+                          [--scope-taper SCOPE_TAPER] [--trim-pad TRIM_PAD]
+                          [--minimum MINIMUM]
+                          [--split-min-frac SPLIT_MIN_FRAC]
+                          [--feather FEATHER] [--push PUSH] [--taper TAPER]
+                          [--seam-limit SEAM_LIMIT]
+                          [--change-threshold CHANGE_THRESHOLD]
+                          [--timing {auto,exact,uniform,stretch}]
+
+Blend outward on stable material; optional native protected areas
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --out-dir OUT_DIR
+  --audio {copy,none,aac}
+                        copy all tracks; never silently transcode
+  --scope-mask SCOPE_MASK
+  --need-mask NEED_MASK
+  --effect-mask EFFECT_MASK
+  --protect-mask PROTECT_MASK
+  --hard-frames HARD_FRAMES
+  --quick
+  --archival
+  --keep-10bit
+  --strict
+  --compare
+  --overwrite
+  --albedo-mode
+  --crf CRF
+  --temporal TEMPORAL
+  --restore-detail RESTORE_DETAIL
+  --max-drift MAX_DRIFT
+  --min-change MIN_CHANGE
+  --candidate CANDIDATE
+  --roi-meta ROI_META
+  --roi ROI
+  --active-span ACTIVE_SPAN
+  --anchor ANCHOR
+  --extra EXTRA [EXTRA ...]
+  --mode {direct,window}
+  --witness-mask WITNESS_MASK
+  --focus-mask FOCUS_MASK
+  --global-restyle
+  --match-grade
+  --retinex-detail
+  --mirror-reach
+  --full-frame-cand
+  --preserve-text
+  --no-ecc
+  --candidate-as-source
+  --localize
+  --no-grade
+  --allow-resize
+  --caption-band CAPTION_BAND
+  --scope-taper SCOPE_TAPER
+  --trim-pad TRIM_PAD
+  --minimum MINIMUM
+  --split-min-frac SPLIT_MIN_FRAC
+  --feather FEATHER
+  --push PUSH
+  --taper TAPER
+  --seam-limit SEAM_LIMIT
+  --change-threshold CHANGE_THRESHOLD
+  --timing {auto,exact,uniform,stretch}
+```
+
+Defaults: `--audio copy`, `--crf 14`, `--temporal 0.4`, `--restore-detail 0.5`, `--max-drift 12.0`, `--min-change 3.0`, `--caption-band (0.62, 1.0)`, `--minimum 6`, `--feather 56`, `--push 18`, `--taper 22`, `--seam-limit 18.0`, `--timing auto`
+
+## local-fx
+
+```text
+usage: miracle local-fx [-h] --source SOURCE --out-dir OUT_DIR
+                        [--audio {copy,none,aac}] [--scope-mask SCOPE_MASK]
+                        [--need-mask NEED_MASK] [--effect-mask EFFECT_MASK]
+                        [--protect-mask PROTECT_MASK]
+                        [--hard-frames HARD_FRAMES] [--quick] [--archival]
+                        [--keep-10bit] [--strict] [--compare] [--overwrite]
+                        [--albedo-mode] [--crf CRF] [--temporal TEMPORAL]
+                        [--restore-detail RESTORE_DETAIL]
+                        [--max-drift MAX_DRIFT] [--min-change MIN_CHANGE]
+                        --mode
+                        {bg,cleanplate,decal,gain,garment,glass,reflection,relight-gloss,shadow,tint}
+                        [--mask MASK] [--new-bg NEW_BG] [--old-bg OLD_BG]
+                        [--amodal-plate AMODAL_PLATE] [--candidate CANDIDATE]
+                        [--hex-color HEX_COLOR] [--decal-png DECAL_PNG]
+                        [--quad QUAD] [--quad-track QUAD_TRACK] [--mesh MESH]
+                        [--source-quad SOURCE_QUAD] [--refraction REFRACTION]
+                        [--transmission TRANSMISSION]
+                        [--transmission-map TRANSMISSION_MAP]
+                        [--hidden HIDDEN] [--whole] [--preserve-steam]
+                        [--track-quad] [--shading] [--static-plate]
+                        [--straight] [--glass-only] [--flat-glass] [--ev EV]
+                        [--wrap WRAP] [--decontam DECONTAM]
+                        [--roughness ROUGHNESS] [--strength STRENGTH]
+                        [--refine REFINE] [--softness SOFTNESS]
+                        [--opacity OPACITY] [--reference-l REFERENCE_L]
+
+Linear operators for color, garments, glass, shadows and registered plates
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --out-dir OUT_DIR
+  --audio {copy,none,aac}
+                        copy all tracks; never silently transcode
+  --scope-mask SCOPE_MASK
+  --need-mask NEED_MASK
+  --effect-mask EFFECT_MASK
+  --protect-mask PROTECT_MASK
+  --hard-frames HARD_FRAMES
+  --quick
+  --archival
+  --keep-10bit
+  --strict
+  --compare
+  --overwrite
+  --albedo-mode
+  --crf CRF
+  --temporal TEMPORAL
+  --restore-detail RESTORE_DETAIL
+  --max-drift MAX_DRIFT
+  --min-change MIN_CHANGE
+  --mode {bg,cleanplate,decal,gain,garment,glass,reflection,relight-gloss,shadow,tint}
+  --mask MASK
+  --new-bg NEW_BG
+  --old-bg OLD_BG
+  --amodal-plate AMODAL_PLATE
+  --candidate CANDIDATE
+  --hex-color HEX_COLOR
+  --decal-png DECAL_PNG
+  --quad QUAD
+  --quad-track QUAD_TRACK
+  --mesh MESH
+  --source-quad SOURCE_QUAD
+  --refraction REFRACTION
+  --transmission TRANSMISSION
+  --transmission-map TRANSMISSION_MAP
+  --hidden HIDDEN
+  --whole
+  --preserve-steam
+  --track-quad
+  --shading
+  --static-plate
+  --straight
+  --glass-only
+  --flat-glass
+  --ev EV
+  --wrap WRAP
+  --decontam DECONTAM
+  --roughness ROUGHNESS
+  --strength STRENGTH
+  --refine REFINE
+  --softness SOFTNESS
+  --opacity OPACITY
+  --reference-l REFERENCE_L
+```
+
+Defaults: `--audio copy`, `--crf 14`, `--temporal 0.4`, `--restore-detail 0.5`, `--max-drift 12.0`, `--min-change 3.0`, `--decontam 0.45`, `--roughness 2.0`, `--strength 0.4`, `--opacity 1.0`
+
+## splice
+
+```text
+usage: miracle splice [-h] --source SOURCE --meta META --output OUTPUT
+                      [--manifest MANIFEST] [--save-manifest SAVE_MANIFEST]
+                      [--report REPORT] [--edits EDITS [EDITS ...]]
+                      [--archival] [--force-render] [--convert] [--crf CRF]
+                      [--audio {copy,none,aac}]
+
+Build a new version or replace selected shot IDs
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --meta META
+  --output OUTPUT
+  --manifest MANIFEST
+  --save-manifest SAVE_MANIFEST
+  --report REPORT
+  --edits EDITS [EDITS ...]
+  --archival
+  --force-render
+  --convert
+  --crf CRF
+  --audio {copy,none,aac}
+                        copy all tracks; never silently transcode
+```
+
+Defaults: `--crf 14`, `--audio copy`
+
+## mux-stems
+
+```text
+usage: miracle mux-stems [-h] --video VIDEO --voice VOICE --output OUTPUT
+                         [--background BACKGROUND] [--voice-gain VOICE_GAIN]
+                         [--bg-gain BG_GAIN] [--offset-ms OFFSET_MS]
+
+Mix an intended replacement voice and optional bed while copying picture
+
+options:
+  -h, --help            show this help message and exit
+  --video VIDEO
+  --voice VOICE
+  --output OUTPUT
+  --background BACKGROUND
+  --voice-gain VOICE_GAIN
+  --bg-gain BG_GAIN
+  --offset-ms OFFSET_MS
+```
+
+Defaults: `--voice-gain 1.0`, `--bg-gain 1.0`
+
+## audit
+
+```text
+usage: miracle audit [-h] --source SOURCE --candidate CANDIDATE --out-dir
+                     OUT_DIR [--hard-frames HARD_FRAMES]
+                     [--scope-mask SCOPE_MASK] [--need-mask NEED_MASK]
+                     [--effect-mask EFFECT_MASK] [--protect-mask PROTECT_MASK]
+                     [--quick] [--exact] [--local] [--audio {copy,none,aac}]
+                     [--max-drift MAX_DRIFT] [--min-change MIN_CHANGE]
+
+Inspect decoded delivery with independent witnesses
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --candidate CANDIDATE
+  --out-dir OUT_DIR
+  --hard-frames HARD_FRAMES
+  --scope-mask SCOPE_MASK
+  --need-mask NEED_MASK
+  --effect-mask EFFECT_MASK
+  --protect-mask PROTECT_MASK
+  --quick
+  --exact
+  --local
+  --audio {copy,none,aac}
+                        copy all tracks; never silently transcode
+  --max-drift MAX_DRIFT
+  --min-change MIN_CHANGE
+```
+
+Defaults: `--audio copy`, `--max-drift 12.0`, `--min-change 3.0`
+
+## review
+
+```text
+usage: miracle review [-h] --source SOURCE --candidate CANDIDATE --out-dir
+                      OUT_DIR [--side SIDE] [--hard-frames HARD_FRAMES]
+                      [--audit AUDIT] [--meta META] [--webm] [--label LABEL]
+                      [--id ID] [--revision REVISION]
+
+Prepare a single-clock proxy for Manto Artifacts
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --candidate CANDIDATE
+  --out-dir OUT_DIR
+  --side SIDE
+  --hard-frames HARD_FRAMES
+  --audit AUDIT
+  --meta META
+  --webm
+  --label LABEL
+  --id ID
+  --revision REVISION
+```
+
+Defaults: `--side 960`, `--label Shot comparison`, `--id shot-1`, `--revision v1`
+
+## catalog
+
+```text
+usage: miracle catalog [-h] --clips CLIPS --urls URLS --output OUTPUT
+                       [--heading HEADING]
+
+Bind portable review descriptions to hosted proxy URLs
+
+options:
+  -h, --help         show this help message and exit
+  --clips CLIPS
+  --urls URLS
+  --output OUTPUT
+  --heading HEADING
+```
+
+Defaults: `--heading Shot review`
+
+## batch
+
+```text
+usage: miracle batch [-h] --recipe RECIPE --report REPORT [--check-only]
+
+Run a local recipe, stopping at the first rejected stage
+
+options:
+  -h, --help       show this help message and exit
+  --recipe RECIPE
+  --report REPORT
+  --check-only
+```
+
+## sheet
+
+```text
+usage: miracle sheet [-h] --clips CLIPS --urls URLS --output OUTPUT
+                     [--heading HEADING]
+
+Build a Manto review sheet payload for shots and stills
+
+options:
+  -h, --help         show this help message and exit
+  --clips CLIPS
+  --urls URLS
+  --output OUTPUT
+  --heading HEADING
+```
+
+Defaults: `--heading Miracle Edit · Shot review`
+
+## retakes
+
+```text
+usage: miracle retakes [-h] --catalog CATALOG --answers ANSWERS --output
+                       OUTPUT --artifact-id ARTIFACT_ID --catalog-sha256
+                       CATALOG_SHA256 --version VERSION
+
+Validate selected shot revisions; no automatic generation
+
+options:
+  -h, --help            show this help message and exit
+  --catalog CATALOG
+  --answers ANSWERS
+  --output OUTPUT
+  --artifact-id ARTIFACT_ID
+  --catalog-sha256 CATALOG_SHA256
+  --version VERSION
+```
+
+The shell runner additionally supports `bash run.sh lab OUTPUT [--case glass|cloth|both] [--width 640] [--frames 48]`.

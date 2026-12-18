@@ -1,0 +1,1 @@
+{"steps":[{"name":"measure","argv":["probe","source.mp4","--out-json","source.json"]},{"name":"exposure","argv":["local-fx","--source","source.mp4","--mode","gain","--whole","--ev","0.25","--out-dir","pass_a"]},{"name":"review","argv":["review","--source","source.mp4","--candidate","pass_a/delivery_web.mp4","--audit","pass_a/audit.json","--out-dir","comparison"]}]}
