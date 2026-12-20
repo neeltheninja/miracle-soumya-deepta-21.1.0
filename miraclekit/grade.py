@@ -49,6 +49,9 @@ OPS = {
     "contrast": {"amount", "pivot"},
     "light": {"position", "radius", "color", "ev", "direction", "strength", "add"},
     "filter": {"color", "amount"},
+    "lift_gamma_gain": {"lift", "gamma", "gain"},
+    "temperature": {"warmth", "tint"},
+    "bloom": {"threshold", "radius", "intensity", "color"},
 }
 DEFAULTS = {
     "hue": {"chroma": 1.0},
@@ -61,6 +64,9 @@ DEFAULTS = {
     "filter": {"amount": 1.0},
     "tint": {"amount": 1.0},
     "light": {"color": "#FFFFFF", "ev": 0.5, "strength": 1.0, "add": 0.0},
+    "lift_gamma_gain": {"lift": [0.0, 0.0, 0.0], "gamma": [1.0, 1.0, 1.0], "gain": [1.0, 1.0, 1.0]},
+    "temperature": {"warmth": 0.0, "tint": 0.0},
+    "bloom": {"threshold": 0.65, "radius": 18.0, "intensity": 0.45, "color": "#FFFFFF"},
 }
 RANGES = {
     "degrees": (-720.0, 720.0),
@@ -76,14 +82,28 @@ RANGES = {
     "position": (-2, 3),
     "radius": (0.001, 4),
     "direction": (-1, 1),
+    "lift": (-0.5, 0.5),
+    "gamma": (0.2, 4.0),
+    "gain": (0.0, 4.0),
+    "warmth": (-1.0, 1.0),
+    "tint": (-1.0, 1.0),
+    "threshold": (0.05, 1.0),
+    "intensity": (0.0, 2.5),
 }
-VECTORS = {"position": 2, "radius": 2, "direction": 3, "gains": 3}
+VECTORS = {"position": 2, "radius": 2, "direction": 3, "gains": 3, "lift": 3, "gamma": 3, "gain": 3}
 
 
 def _num(k, v):
     if k == "color":
         require(isinstance(v, str), "Use six sRGB digits")
         return srgb_hex(v)
+    if k == "radius" and not isinstance(v, (list, tuple)):
+        x = np.asarray(v)
+        require(
+            x.dtype.kind in "iuf" and x.ndim == 0 and np.isfinite(x) and 1.0 <= float(x) <= 96.0,
+            "Bloom radius must be 1..96 px",
+        )
+        return float(x)
     lo, hi = RANGES[k]
     x = np.asarray(v)
     require(
@@ -164,6 +184,30 @@ def _adjust(src, kind, param, normals, ref, cover):
         return y + param["amount"] * (src - y), ref
     if kind == "filter":
         return mix(src, src * param["color"], param["amount"]), ref
+    if kind == "lift_gamma_gain":
+        # Linear CDL-style lift / gain / gamma strictly within valid domain.
+        out = np.maximum(0.0, src * param["gain"] + param["lift"])
+        return np.power(out, 1.0 / param["gamma"]), ref
+    if kind == "temperature":
+        w_s, t_s = param["warmth"], param["tint"]
+        gains = np.array(
+            [1.0 + 0.35 * w_s + 0.12 * t_s, 1.0 - 0.18 * t_s, 1.0 - 0.35 * w_s + 0.12 * t_s],
+            dtype="f",
+        )
+        # Preserve overall luminance so warmth/tint shift never alters exposure.
+        l_gain = float(0.2126 * gains[0] + 0.7152 * gains[1] + 0.0722 * gains[2])
+        return np.maximum(0.0, src * (gains / max(0.25, l_gain))), ref
+    if kind == "bloom":
+        from .optics import blur
+
+        lum = luminance(src)
+        hi_mask = np.maximum(0.0, lum - param["threshold"]) / max(1e-4, 1.0 - param["threshold"])
+        glow_src = src * (hi_mask * hi_mask)[..., None] * param["color"]
+        rad = (
+            float(param["radius"]) if np.ndim(param["radius"]) == 0 else float(np.mean(param["radius"]))
+        )
+        glow = blur(glow_src, max(1.0, rad * 0.5))
+        return src + glow * float(param["intensity"]), ref
     if kind == "tint":
         # Color keys are interpolated in linear light. Keep the reference L fixed for this shot.
         if ref is None:
@@ -296,8 +340,8 @@ def _group(raw, n, hdr):
         t = op["op"]
         require(t in OPS and not set(op) - OPS[t] - {"op"}, "Unknown adjustment or parameter")
         require(
-            not hdr or t in ("exposure", "shadow", "contrast"),
-            "HDR/wide gamut: native linear exposure, shadow and contrast only; no sRGB colors",
+            not hdr or t in ("exposure", "shadow", "contrast", "lift_gamma_gain"),
+            "HDR/wide gamut: native linear exposure, shadow, contrast, and lift_gamma_gain only; no sRGB colors",
         )
         params = DEFAULTS[t] | {k: v for k, v in op.items() if k != "op"}
         needed = {
@@ -311,9 +355,11 @@ def _group(raw, n, hdr):
             "tint": "color",
         }
         require(t not in needed or needed[t] in params, "Missing operator parameter")
-        require(
-            ("position" in params) == ("radius" in params), "Specify light position and radius together"
-        )
+        if t == "light":
+            require(
+                ("position" in params) == ("radius" in params),
+                "Specify light position and radius together",
+            )
         require(
             "direction" not in params or raw.get("normals"),
             "Need measured normals for a directional light",
@@ -519,7 +565,7 @@ class Stack:
             p["peak"] = max(p["peak"], float(cov.mean()))
             x0, y0, rw, rh = cv.boundingRect((cov > 0).astype("uint8"))
             crop = np.s_[y0 : y0 + rh, x0 : x0 + rw]
-            local = all(z[0] != "light" for z in p["steps"])
+            local = all(z[0] not in ("light", "bloom") for z in p["steps"])
             ref = before[crop] if local else before
             for step in p["steps"]:
                 kind, curves, level = step

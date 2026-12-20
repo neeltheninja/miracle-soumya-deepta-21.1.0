@@ -30,8 +30,18 @@ def _group_spans(indices):
 
 def _heal_stream(a, m, cm, cs, cc, stats):
     n = m["count"]
-    bad = ids(a.frames, n)
-    require(bad, "Specify at least one frame or range to heal via --frames")
+    frame_spec = a.frames
+    if getattr(a, "from_audit", None):
+        from .common import load
+
+        rep = load(a.from_audit)
+        sp_list = rep.get("issues", {}).get("INSPECT_TEMPORAL_SPIKE", [])
+        auto_spec = ",".join(f"{s}-{e - 1}" if e - 1 > s else str(s) for s, e in sp_list)
+        frame_spec = (
+            f"{frame_spec},{auto_spec}" if (frame_spec and auto_spec) else (frame_spec or auto_spec)
+        )
+    bad = ids(frame_spec, n)
+    require(bad, "Specify at least one frame or range via --frames or --from-audit")
     groups = _group_spans(bad)
     for lo, hi in groups:
         require(hi - lo + 1 <= 24, f"Span {lo}-{hi} exceeds 24 frames; regenerate or narrow the repair")

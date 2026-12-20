@@ -142,6 +142,32 @@ def intake(a):
                 ]
             )
 
+    compat = {}
+    fps_val = float(meta["fps"])
+    mw, mh = meta["width"], meta["height"]
+    for s in meta["shots"]:
+        dur = float(s["end_s"] - s["start_s"])
+        nf = int(s["frames"])
+        compat[str(s["shot"])] = dict(
+            seedance_2_6="ready"
+            if 4.0 <= dur <= 30.0
+            else ("pad_or_short_model" if dur < 4.0 else "cut_windows"),
+            seedance_2_5="ready"
+            if 4.0 <= dur <= 30.0
+            else ("pad_or_short_model" if dur < 4.0 else "cut_windows"),
+            seedance_2_5_flash="ready_720p_plus_topaz"
+            if (4.0 <= dur <= 30.0 and min(mw, mh) > 720)
+            else ("ready" if 4.0 <= dur <= 30.0 else "pad_or_cut"),
+            happywan="ready"
+            if (2.0 <= dur <= 45.0 and 24.0 <= fps_val <= 60.0)
+            else ("reencode_24fps" if 2.0 <= dur <= 45.0 else "cut_windows"),
+            ltx_2_5_shot_edit="ready"
+            if (nf <= 241 and 20.0 <= fps_val <= 30.0 and max(mw, mh) <= 1920 and min(mw, mh) <= 1080)
+            else "needs_crop_or_window",
+            wan_3_0_prime="ready" if 1.0 <= dur <= 15.0 else "cut_windows",
+            muse_video_2="check_live_v2v_schema_or_rebuild" if 4.0 <= dur <= 30.0 else "cut_windows",
+        )
+
     summary = dict(
         status="HDR_DECISION_REQUIRED" if hdr_wait else "READY",
         master=str(master),
@@ -155,6 +181,7 @@ def intake(a):
         duration=meta["duration"],
         has_audio=meta["has_audio"],
         shots=meta["shots"],
+        engine_compatibility=compat,
         cut_discrepancies=meta.get("cut_discrepancies", []),
         cuts_contact_sheet=str(cuts_img) if cuts_img.is_file() else None,
         scouts_grid=grid_p,
@@ -426,10 +453,34 @@ def dual_finish(a):
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     m = ready(inspect_media(a.source, hash_file=True))
+    scope_mask, need_mask, focus_mask = a.scope_mask, a.need_mask, a.focus_mask
+    if getattr(a, "target_mask", None) and not (scope_mask and need_mask and focus_mask):
+        d_argv = [
+            "regions",
+            "--source",
+            a.source,
+            "--from-target",
+            a.target_mask,
+            "--margin-px",
+            getattr(a, "margin_px", 28),
+            "--output",
+            out / "auto_masks",
+            "--report",
+            out / "auto_masks.json",
+        ]
+        if a.protect_mask:
+            d_argv += ["--protect-mask", a.protect_mask]
+        derived = _call(*d_argv)
+        scope_mask = scope_mask or derived["scope"]
+        need_mask = need_mask or derived["need"]
+        focus_mask = focus_mask or derived["focus"]
+    if scope_mask and need_mask and not focus_mask:
+        focus_mask = need_mask
     require(
-        a.scope_mask and a.need_mask and a.focus_mask,
-        "dual-finish requires --scope-mask, --need-mask, and --focus-mask for the pixel-locked branch",
+        scope_mask and need_mask and focus_mask,
+        "dual-finish requires --target-mask OR (--scope-mask, --need-mask, and optional --focus-mask)",
     )
+    a.scope_mask, a.need_mask, a.focus_mask = scope_mask, need_mask, focus_mask
 
     prev_op = os.environ.get("MIRACLE_OPERATOR")
     if prev_op == "1":

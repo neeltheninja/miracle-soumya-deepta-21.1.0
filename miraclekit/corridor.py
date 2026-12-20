@@ -85,8 +85,17 @@ def guarded_pyramid(orig, changed, alpha, protect=None):
     rx0, ry0 = max(0, lx - pad), max(0, ly - pad)
     rx1, ry1 = min(w, lx + rw + pad), min(h, ly + rh + pad)
     sl = np.s_[ry0:ry1, rx0:rx1]
-    lin = mix(orig[sl], changed[sl], alpha[sl])
-    pyr = pyramid(orig[sl], changed[sl], alpha[sl])
+    a_sl = alpha[sl]
+    if protect is not None:
+        # Decontaminate semi-transparent foreground edges (hair, fingers, motion-blurred jaw)
+        # so residual color from the edited background does not bleed into the foreground fringe.
+        p_sl = protect[sl]
+        soft_fg = (p_sl > 0.02) & (p_sl < 0.98)
+        if soft_fg.any():
+            a_sl = a_sl.copy()
+            a_sl[soft_fg] *= np.power(1.0 - p_sl[soft_fg], 0.35)
+    lin = mix(orig[sl], changed[sl], a_sl)
+    pyr = pyramid(orig[sl], changed[sl], a_sl)
     if protect is not None:
         fg = protect[sl] > 0.02
         if fg.any():
@@ -172,8 +181,10 @@ def corridor(
     shell = ((d_core < feather + 1) & quiet) | mild
     support = _linked(shell | core, core)
 
-    denom = np.maximum(1.0, np.minimum(float(feather), d_core + d_out))
-    ramp_out = smooth(d_out / np.maximum(1.0, np.minimum(float(feather), d_core + d_out)))
+    # Use wider gentle ramps automatically when generous quiet margin exists inside scope.
+    eff_feather = np.where(d_out > feather * 1.4, float(feather) * 1.35, float(feather))
+    denom = np.maximum(1.0, np.minimum(eff_feather, d_core + d_out))
+    ramp_out = smooth(d_out / denom)
     ramp_core = 1.0 - smooth(d_core / denom)
     alpha = np.minimum(ramp_core, ramp_out) * support
     safe_core = core & (d_out >= 2.0)
@@ -223,7 +234,13 @@ def boundary_report(s, g, alpha, permit, protect, limit=18.0):
     alpha_p95 = p95(fade)
     fg = p95(border)
     outside = int(np.count_nonzero(inside & (permit <= 0)))
-    bad = max(alpha_edge, alpha_p95) > limit or biggest >= 6 or fg > limit
+    # Require a visually meaningful contiguous dispute (>=18 px) rather than a 2x3 micro-glint.
+    bad = max(alpha_edge, alpha_p95) > limit or biggest >= 18 or fg > limit
+    severity = (
+        "BLOCKING"
+        if (outside > 0 or fg > limit or max(alpha_edge, alpha_p95) > limit * 1.35 or biggest >= 36)
+        else ("MINOR_REVIEW" if bad else "OK")
+    )
 
     diagnosis = "OK"
     expand_sides = {}
@@ -257,6 +274,7 @@ def boundary_report(s, g, alpha, permit, protect, limit=18.0):
         largest_dispute=biggest,
         bad=bad,
         outside=outside,
+        severity=severity,
         diagnosis=diagnosis,
     )
     if expand_sides:

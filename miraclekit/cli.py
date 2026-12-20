@@ -388,7 +388,8 @@ def parser():
         "Zero-credit motion-compensated temporal spike & tint-bleed repair inside approved scope",
     )
     render_args(v)
-    req(v, "candidate", "frames")
+    req(v, "candidate")
+    strings(v, "frames", "from-audit")
     v.add_argument("--mode", choices=("chroma", "full"), default="chroma")
     numeric(v, strength=1.0)
     v = command("splice", assembly.splice, "Build a new version or replace selected shot IDs")
@@ -462,7 +463,7 @@ def parser():
     )
     render_args(v)
     req(v, "candidate")
-    strings(v, "roi-meta", "witness-mask", "focus-mask", "candidate-record")
+    strings(v, "roi-meta", "witness-mask", "focus-mask", "candidate-record", "target-mask")
     v.add_argument("--mode", choices=("direct", "window"), default="direct")
     v.add_argument("--timing", choices=("auto", "exact", "uniform", "content"), default="auto")
     flags(
@@ -489,6 +490,7 @@ def parser():
         minimum=28,
         trim_pad=0.0,
         anchor_mix=0.0,
+        margin_px=28,
     )
     v.add_argument("--change-threshold", type=float)
     v.add_argument("--id", default="shot-1")

@@ -382,6 +382,14 @@ def snap(a):
             mapped = apply_fit(raw, T)
             valid = footprint(T, h, w)
             e = mapped.astype("f") / 255
+            # Cancel tiny global NB3/model exposure drift on the quietest 50% of pixels BEFORE building the change envelope.
+            if cfg.get("shade_match", True) and a.mode != "lighting":
+                d_pre = np.max(np.abs(e - s), axis=2)
+                quiet_half = valid & (d_pre <= max(0.05, float(np.percentile(d_pre[valid], 50))))
+                if hold is not None:
+                    quiet_half &= hold < 0.01
+                if int(quiet_half.sum()) >= 96:
+                    e, r["pre_shade_lab"] = shade(s, e, quiet_half)
             alpha, r["support"] = detect(
                 s,
                 e,

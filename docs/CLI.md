@@ -723,8 +723,9 @@ usage: miracle heal-frames [-h] --source SOURCE --out-dir OUT_DIR
                            [--crf CRF] [--temporal TEMPORAL]
                            [--restore-detail RESTORE_DETAIL]
                            [--max-drift MAX_DRIFT] [--min-change MIN_CHANGE]
-                           --candidate CANDIDATE --frames FRAMES
-                           [--mode {chroma,full}] [--strength STRENGTH]
+                           --candidate CANDIDATE [--frames FRAMES]
+                           [--from-audit FROM_AUDIT] [--mode {chroma,full}]
+                           [--strength STRENGTH]
 
 Zero-credit motion-compensated temporal spike & tint-bleed repair inside
 approved scope
@@ -755,6 +756,7 @@ options:
   --min-change MIN_CHANGE
   --candidate CANDIDATE
   --frames FRAMES
+  --from-audit FROM_AUDIT
   --mode {chroma,full}
   --strength STRENGTH
 ```
@@ -991,6 +993,7 @@ usage: miracle dual-finish [-h] --source SOURCE --out-dir OUT_DIR
                            [--witness-mask WITNESS_MASK]
                            [--focus-mask FOCUS_MASK]
                            [--candidate-record CANDIDATE_RECORD]
+                           [--target-mask TARGET_MASK]
                            [--mode {direct,window}]
                            [--timing {auto,exact,uniform,content}]
                            [--no-grade] [--match-grade] [--preserve-text]
@@ -1002,6 +1005,7 @@ usage: miracle dual-finish [-h] --source SOURCE --out-dir OUT_DIR
                            [--scope-taper SCOPE_TAPER]
                            [--seam-limit SEAM_LIMIT] [--minimum MINIMUM]
                            [--trim-pad TRIM_PAD] [--anchor-mix ANCHOR_MIX]
+                           [--margin-px MARGIN_PX]
                            [--change-threshold CHANGE_THRESHOLD] [--id ID]
                            [--label LABEL] [--revision REVISION]
 
@@ -1037,6 +1041,7 @@ options:
   --witness-mask WITNESS_MASK
   --focus-mask FOCUS_MASK
   --candidate-record CANDIDATE_RECORD
+  --target-mask TARGET_MASK
   --mode {direct,window}
   --timing {auto,exact,uniform,content}
   --no-grade
@@ -1058,13 +1063,14 @@ options:
   --minimum MINIMUM
   --trim-pad TRIM_PAD
   --anchor-mix ANCHOR_MIX
+  --margin-px MARGIN_PX
   --change-threshold CHANGE_THRESHOLD
   --id ID
   --label LABEL
   --revision REVISION
 ```
 
-Defaults: `--audio copy`, `--crf 14`, `--temporal 0.4`, `--restore-detail 0.5`, `--max-drift 12.0`, `--min-change 3.0`, `--mode direct`, `--timing auto`, `--caption-band (0.62, 0.96)`, `--feather 56`, `--push 18`, `--reach 32`, `--taper 20`, `--seam-limit 18.0`, `--minimum 28`, `--id shot-1`, `--label Shot 1`, `--revision v1`
+Defaults: `--audio copy`, `--crf 14`, `--temporal 0.4`, `--restore-detail 0.5`, `--max-drift 12.0`, `--min-change 3.0`, `--mode direct`, `--timing auto`, `--caption-band (0.62, 0.96)`, `--feather 56`, `--push 18`, `--reach 32`, `--taper 20`, `--seam-limit 18.0`, `--minimum 28`, `--margin-px 28`, `--id shot-1`, `--label Shot 1`, `--revision v1`
 
 ## assemble-both
 
