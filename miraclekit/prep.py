@@ -327,6 +327,11 @@ def prepare(a):
                 0 < len(idx) <= 10 and all(lo <= i <= hi for i in idx),
                 "Explicit anchors must be within the active shot",
             )
+            if area is not None:
+                require(
+                    all(area[i - lo] >= 0.12 * max(area) for i in idx),
+                    "Pick visible anchors; do not condition on a hidden target",
+                )
             selected_frames = [(f"key_{i}", i - lo) for i in idx]
         else:
             selected_frames = anchors(an, sharp, area, a.n_anchors)
@@ -432,7 +437,7 @@ def cut_windows(a):
     wins = window_bounds(m["count"], a.window_frames, a.overlap)
     for win in wins:
         p = out / f"w{win['window']:03d}.mp4"
-        cut(a.source, m, win["start"], win["stop"], p, lossless=False)
+        cut(a.source, m, win["start"], win["stop"], p, lossless=True)
         win.update(video=p.name, sha256=sha(p))
     report = dict(
         windows=wins,

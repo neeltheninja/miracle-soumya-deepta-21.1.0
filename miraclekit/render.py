@@ -28,11 +28,14 @@ from .common import (
     spans,
     u8,
 )
+from .corridor import boundary_report, corridor
 from .evidence import audit
 from .fields import field
+from .integrity import check_scope
 from .media import export, frames, inspect_media, ready, same_clock
 from .motion import Stabilizer, apply_fit, fit
 from .optics import blur, mix, pyramid, retinex
+from .registration import footprint, register
 from .seam import border_mask, caption_hint, detect, match_grade
 from .transfer import Color, crop, decode, encode
 
@@ -166,7 +169,6 @@ class Candidate:
 def _paste(a, layers, mode, m, stats):
     cs = Color.of(m)
     W, H = m["width"], m["height"]
-    n = m["count"]
     anchors = iter(())
     if a.anchor:
         am = inspect_media(a.anchor)
@@ -176,7 +178,9 @@ def _paste(a, layers, mode, m, stats):
     prot = field(a.protect_mask, m)
     allowed = field(a.scope_mask, m)
     effects = field(a.effect_mask, m)
-    focuses = field(a.focus_mask, m)
+    focuses = field(a.focus_mask or (a.need_mask if a.strict else None), m)
+    problems = []
+    stats["frame_controls"] = []
     stats["caption_frames"] = 0
     stats["warnings"] = []
     hits = []
@@ -189,6 +193,8 @@ def _paste(a, layers, mode, m, stats):
     ):
         anchor = next(anchors) if a.anchor else None
         focus = next(focuses)
+        if a.strict:
+            check_scope(fence)
         labels = None
         if a.preserve_text:
             labels = caption_hint(cs.rgb(orig), a.caption_band)
@@ -238,7 +244,28 @@ def _paste(a, layers, mode, m, stats):
                 fit_area = (
                     (permit <= 0.01) if permit is not None and (permit <= 0.01).mean() > 0.12 else None
                 )
-            if a.no_ecc:
+            locked = a.strict and mode == "smart-seam"
+            record = {}
+            if locked:
+                if not permit.any():
+                    layer.motion.reset()
+                    layer.skips.append(fi)
+                    continue
+                # Context must be independent of both new geometry and crossing foreground.
+                fit_area = permit == 0
+                if protect is not None:
+                    fit_area &= protect < 0.01
+                M, info = register(u8(s), u8(g), fit_area, identity_only=a.no_ecc)
+                layer.registration[info["method"]] += 1
+                record = {"i": fi, "layer": layers.index(layer), "fit": info}
+                stats["frame_controls"].append(record)
+                if not info["ok"]:
+                    layer.no_reg.append(fi)
+                    layer.motion.reset()
+                    continue
+                valid = footprint(M, h, w)
+                g = clamp(apply_fit(g, M))
+            elif a.no_ecc:
                 layer.registration["disabled"] += 1
             else:
                 M, info = fit(u8(s), u8(g), method="motion", mask=fit_area)
@@ -261,7 +288,35 @@ def _paste(a, layers, mode, m, stats):
                     rescue = cv.erode(strokes.astype("uint8"), np.ones((3, 3), "uint8")) * gone
                     if rescue.any():
                         protect = rescue if protect is None else np.maximum(protect, rescue)
-            if mode == "smart-seam":
+            if locked:
+                primary = focus[sl]
+                alpha, regions = corridor(
+                    s,
+                    g,
+                    permit,
+                    primary,
+                    indirect,
+                    protect,
+                    valid,
+                    reach=a.reach,
+                    feather=a.taper,
+                    threshold=a.change_threshold,
+                )
+                record["corridor"] = regions
+                if regions.get("limit_hits", 0) > 3:
+                    problems.append(fi)
+                if ((primary > 0.10) & ~valid).any():
+                    problems.append(fi)
+                if regions["core_pct"] > 85:
+                    layer.fully_changed += 1
+                # Never average RGB or use old support to write newly occluded pixels.
+                # Fractional occlusion is measured on this frame and must win after transport.
+                bound = alpha.copy()
+                alpha = layer.motion(u8(gray(s)), alpha)
+                if protect is not None:
+                    alpha[protect > 0.001] = bound[protect > 0.001]
+                alpha[(bound == 0) | ~valid] = 0.0
+            elif mode == "smart-seam":
                 alpha, regions = detect(
                     s,
                     g,
@@ -303,13 +358,19 @@ def _paste(a, layers, mode, m, stats):
                         layer.clipped.append(fi)
                         break
             band = (alpha > 0.04) & (alpha < 0.96)
-            if band.any():
+            if locked:
+                measured = boundary_report(s, g, alpha, permit, protect, a.seam_limit)
+                record["edge"] = measured
+                layer.rings.append(max(measured["edge"], measured["fade"]))
+                if measured["bad"] or measured["outside"]:
+                    borders.append(fi)
+            elif band.any():
                 val = float(np.percentile(np.abs(g[band] - s[band]).max(axis=1), 95) * 255)
                 layer.rings.append(val)
                 if val > a.seam_limit:
                     borders.append(fi)
             layer.peak = max(layer.peak, float(alpha.mean()))
-            if protect is not None:
+            if protect is not None and not locked:
                 alpha *= 1 - protect
                 alpha[protect >= 0.98] = 0
             alpha[alpha <= 0.001] = 0
@@ -332,7 +393,13 @@ def _paste(a, layers, mode, m, stats):
                 quiet = np.max(np.abs(anc - original), axis=2) < 0.016
                 prior = blur(anc - original, 2.5)
                 original = clamp(original + prior * (quiet * alpha * (1 - alpha))[..., None])
-            if mode == "smart-seam":
+            if locked:
+                # The candidate already contains the source plate at partial edges.
+                # Suppress unauthorized residuals *before* any resampling. A pyramid
+                # on untrusted pixels would mix color from the other side of a hand.
+                z = mix(original, changed, alpha)
+                z[~active] = original[~active]
+            elif mode == "smart-seam":
                 lx, ly, rw, rh = cv.boundingRect(active.astype("uint8"))
                 rx = max(0, lx - 48)
                 ry = max(0, ly - 48)
@@ -360,7 +427,10 @@ def _paste(a, layers, mode, m, stats):
     focuses.close()
     if not hits:
         stats["warnings"].append("EMPTY_EDIT")
-    if any(len(l.no_reg) > 0.2 * len(l.idx) for l in layers):
+    if problems:
+        stats["warnings"].append("GEOMETRY_OUTSIDE_INTENT")
+        stats["geometry_spans"] = spans(sorted(set(problems)))
+    if any(len(l.no_reg) > (0 if a.strict else 0.2 * len(l.idx)) for l in layers):
         stats["warnings"].append("UNVERIFIED_REGISTRATION")
     if glyph_review:
         stats["caption_inspection"] = spans(glyph_review)
@@ -379,6 +449,13 @@ def _paste(a, layers, mode, m, stats):
 
 
 def write_delivery(a, m, seq, stats):
+    from .handoff import enforce
+
+    stats.update(enforce(a, m))
+    if a.ticket:
+        from .media import frame_hash
+
+        stats["source_yuv_sha256"] = frame_hash(a.source, m)
     root = Path(a.out_dir)
     root.mkdir(parents=True, exist_ok=True)
     cs = Color.of(m)
@@ -386,6 +463,10 @@ def write_delivery(a, m, seq, stats):
         not a.strict or (a.archival and a.scope_mask),
         "Strict lock requires --archival and an independently approved --scope-mask",
     )
+    if a.strict:
+        from .integrity import fingerprints
+
+        stats["approved_input_hashes"] = fingerprints(a, m)
     ids(a.hard_frames, m["count"])
     web = root / "delivery_web.mp4"
     arch = root / "delivery_lossless.mp4"
@@ -404,6 +485,12 @@ def write_delivery(a, m, seq, stats):
             "need_mask",
             "anchor",
             "amodal_plate",
+            "recipe",
+            "ticket",
+            "focus_mask",
+            "witness_mask",
+            "candidate_record",
+            "roi_meta",
         )
     ]
     for p in (web, arch):
@@ -425,6 +512,8 @@ def write_delivery(a, m, seq, stats):
                 write(frame)
             if (i + 1) % 100 == 0:
                 print(f"Rendered {i + 1}/{m['count']}", file=__import__("sys").stderr, flush=True)
+    if a.strict:
+        require(stats["approved_input_hashes"] == fingerprints(a, m), "Mask changed during render")
     selected = arch if a.strict else web
     witness = getattr(a, "witness_mask", None)
     require(
@@ -447,11 +536,23 @@ def write_delivery(a, m, seq, stats):
         max_drift=a.max_drift,
         min_change=a.min_change,
     )
+    if a.ticket:
+        # Recheck after processing: no mid-render replacement of a mask, recipe or binding.
+        second = enforce(a, m)
+        require(second["approved_contract"] == stats["approved_contract"], "Plan changed during render")
     rep["render"] = stats
+    rep["verified_target"] = "master" if a.strict else "viewing derivative"
+    if a.strict:
+        rep["master_status"] = "HOLD" if stats.get("warnings") else rep["status"]
     if stats.get("warnings"):
         rep["status"] = "HOLD"
     reasons = set(stats.get("warnings", [])) | set(rep["issues"])
-    if "LOCK_LEAK" in reasons or "PROTECTED_DRIFT" in reasons or "BROAD_DRIFT" in reasons:
+    if (
+        "RGB_FOOTPRINT_LEAK" in reasons
+        or "LOCK_LEAK" in reasons
+        or "PROTECTED_DRIFT" in reasons
+        or "BROAD_DRIFT" in reasons
+    ):
         next_action = (
             "check color signaling, motion alignment and coverage; do not pay to regenerate yet"
         )
@@ -497,6 +598,12 @@ def write_delivery(a, m, seq, stats):
         )
         if sibling["status"] == "HOLD":
             rep["status"] = "HOLD"
+            rep["issues"]["WEB_DERIVATIVE_REVIEW"] = [
+                span for group in sibling["issues"].values() for span in group
+            ]
+            rep["diagnosis"]["web"] = (
+                "Inspect the web derivative separately. A preview cannot certify or invalidate native sample equality."
+            )
         save(root / "audit.json", rep)
     if a.compare:
         from .review import make_proxy
@@ -558,6 +665,19 @@ def finish(a):
             not a.extra and not a.anchor and not a.focus_mask and not a.localize,
             "Only smart-seam supports additional layers, localizing seeds or an anchor",
         )
+    if a.strict:
+        require(mode == "smart-seam" or not a.ticket, "Production strict mode requires smart-seam")
+    if a.strict and mode == "smart-seam":
+        require(not a.scope_taper or a.scope_taper >= 1, "Scope taper is measured in native pixels")
+        require(
+            a.focus_mask or a.need_mask,
+            "A locked edit needs independent focus or a target witness. Never infer intent from generation differences.",
+        )
+        require(0 < a.seam_limit <= 18, "Do not loosen a strict seam to clear QC")
+        require(
+            not a.anchor, "Use approved lossless parent as source; no old-pixel blend in strict mode"
+        )
+        require(not a.allow_resize, "No enlarging a smaller candidate in locked mode")
     require(not a.retinex_detail or not m["is_hdr"], "Use matching SDR for cross-image detail transfer")
     stats = dict(mode=mode, global_restyle=a.global_restyle, strict=a.strict)
     return write_delivery(a, m, _paste(a, layers, mode, m, stats), stats)

@@ -197,6 +197,7 @@ def cloth_scene(folder, w, h, n):
     base = folder / "source.mp4"
     mask = clamp((0.45 - np.abs(x - 0.5)) * w) * clamp((0.43 - np.abs(y - 0.5)) * h)
     Image.fromarray(u8(mask)).save(folder / "cover.png")
+    Image.fromarray((mask > 0).astype("uint8") * 255).save(folder / "permission.png")
     with export(base, m, spec, lossless=True) as (write, raw):
         for i in range(n):
             phase = 2 * np.pi * i / n
@@ -269,7 +270,7 @@ def cloth_scene(folder, w, h, n):
         "--protect-mask",
         folder / "hold.npy",
         "--scope-mask",
-        folder / "cover.png",
+        folder / "permission.png",
         "--temporal",
         0,
         "--strict",

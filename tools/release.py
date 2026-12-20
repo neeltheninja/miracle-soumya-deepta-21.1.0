@@ -45,7 +45,23 @@ def main():
     template = (ROOT / "skill/launcher.template.md").read_text("utf8")
     assert template.count("@@MANIFEST@@") == 1
     launcher = template.replace("@@MANIFEST@@", digest(ROOT / CONTROL))
-    assert len(launcher) < 10000
+    required = (
+        "Gate 1",
+        "Gate 2",
+        "Gate 3",
+        "Gate 4",
+        "Pixel locked",
+        "Normal",
+        "code_only",
+        "--precision",
+        "--ticket",
+        "--guides",
+        "P_WRAP",
+        "Manto Artifact",
+        "--window-audits",
+    )
+    if len(launcher) < 40000 or any(item not in launcher for item in required):
+        raise ValueError("Incomplete operator manual: inspect the template before packaging")
     (ROOT / "miracle-soumya-deepta.md").write_bytes(launcher.encode("utf8"))
     print(verify())
 

@@ -1,11 +1,11 @@
 """Validate comparison and grouped review handoffs without any network activity."""
 
-import json
 import unittest
-from tempfile import TemporaryDirectory
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from miraclekit.cli import parser
-from miraclekit.common import load, save, sha, Refuse
+from miraclekit.common import Refuse, load, save, sha
 
 
 def invoke(*params):

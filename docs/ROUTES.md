@@ -1,3 +1,5 @@
+> **22.0.0:** For real work start with [the operator contract](OPERATOR.md). The examples below describe individual low-level mechanisms or historical tests, not complete authorizations. In particular, separate hard binary permissions from soft coverage; use operate.sh, precision receipts, reviewed handoffs and matching archival splice audits. Do not treat historical counts as current.
+
 # Edit routes · 21.1.0
 
 The unit of work is a real editorial shot, not a prompt. Write down: **what changes, when it exists, what stays, and what evidence would make you reject it**. A coverage region says where pixels may change; it does not tell the model what a bag looks like. No geometry tracker knows who is behind a sleeve. Give each uncertainty its own measurement or a human decision.

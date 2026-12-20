@@ -2,6 +2,7 @@
 """Make a pinned external copy of this launcher from a clean public GitHub clone."""
 
 from __future__ import annotations
+
 import argparse
 import json
 import re
@@ -37,7 +38,7 @@ def bind(folder, expected=None):
         raise ValueError(
             "Start from the clean repository root, not a parent project or nested directory."
         )
-    url = canonical(git("remote", "get-url", "origin"))
+    url = canonical(git("remote", "get-url", "origin")) + ".git"
     commit = git("rev-parse", "--verify", "HEAD^{commit}")
     if not re.fullmatch("[0-9a-f]{40}", commit):
         raise ValueError("Expected an immutable full commit ID")
@@ -49,8 +50,8 @@ def bind(folder, expected=None):
         if text.count(key + ": AUTO") != 1:
             raise ValueError("Unexpected launcher format")
         text = text.replace(key + ": AUTO", key + ": " + val)
-    if len(text) >= 10000:
-        raise ValueError("Bound command too long")
+    if len(text) < 40000 or "GIT_COMMIT: AUTO" in text:
+        raise ValueError("Missing complete bound operator manual")
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("x", encoding="utf-8", newline="\n") as f:
         f.write(text)

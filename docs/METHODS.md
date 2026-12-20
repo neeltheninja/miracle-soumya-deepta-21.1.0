@@ -1,0 +1,15 @@
+# Design rationale and audit boundaries
+
+This release uses ordinary CPU methods; it does not bundle the networks referenced here or claim their published quality, availability, speed or licensing. Public research informed separation of concerns, not a new API dependency.
+
+- [Matting Anything 2, ICLR](https://proceedings.iclr.cc/paper_files/paper/2026/hash/d077bc9ea82a2998ca6b2d0158b5ac6e-Abstract-Conference.html): semantic localization and ambiguous opacity need distinct estimates. Here authorization, required regions, optical coverage and the visible foreground remain different fields. A tighter hard selection is not hair detail.
+- [VideoMaMa++](https://arxiv.org/abs/2610.26857): local continuity and long-range references address different failure modes. We retain an approved identity guide independent of the overlapping-window instant. The engine does not run a latent attention pipeline.
+- [ChordVideo](https://arxiv.org/abs/2608.00769): align temporal information to motion rather than averaging raw picture frames. The implementation transports bounded alpha information and measures motion-relative edit residuals. A color transition in the original can invert a residual without being a generated glitch; disputed intervals remain blocked until compared.
+- [V-RGBX](https://aleafy.github.io/vrgbx/): edit material, light and receiver behavior separately. The implementation evaluates authored and measured layers; it neither reconstructs physical albedo from one view nor pretends that a grade reconstructs unseen world geometry.
+- [OpenCV image alignment](https://docs.opencv.org/4.14.0/dc/d6b/group__video__track.html): check warp direction and validate against held-out structure. The fitter estimates candidate-to-base transforms, guards their extent, checks residuals and avoids painting inverse-warp borders. BA or 3D tracking is not implied.
+
+## Engineering limits
+
+Locked video is defined on the normalized approved archival baseline. Native luma, chroma sharing, and the bilinear reconstruction footprint are independently tested. An alternative decoder can use a different chroma reconstruction filter. Source and mixed-background antialiasing can remain visible inside a correct permission. A lossy viewing file is not the proof. Temporal error can result from intended source transitions or a real defect. Inspect each flagged instant, the adjacent frames at native resolution and the full clip in motion. Do not widen permission or modify thresholds in response to a failed result.
+
+The plan binds what was reviewed. Nothing in local software can know what a user actually said to a host or what a remote generator drew. The operator must preserve the actual responses, prompts, asset bindings and downloaded files, and must keep the review verdict separate from a technical check. Profiles, recipe parameters and model options are release-specific. Always check current account access; no cost or performance numbers are hard-coded into the decision path. Use `bash operate.sh selftest` for the current deterministic test count, not an earlier benchmark.

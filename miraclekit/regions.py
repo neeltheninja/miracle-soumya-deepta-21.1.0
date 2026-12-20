@@ -46,6 +46,23 @@ def paint(region, shape, keys, index):
                 -1,
                 cv.LINE_AA,
             )
+    elif kind == "bezier":
+        require(
+            values.ndim == 2
+            and values.shape[1] == 2
+            and len(values) >= 4
+            and (len(values) - 1) % 3 == 0,
+            "Cubic path: start then groups of 2 controls and an end",
+        )
+        pieces = []
+        for j in range(0, len(values) - 1, 3):
+            a, b, c, d = values[j : j + 4] * [w, h]
+            length = sum(np.linalg.norm(y - x) for x, y in [(a, b), (b, c), (c, d)])
+            t = np.linspace(0, 1, int(np.clip(np.ceil(length / 2), 8, 512)))[:, None]
+            u = 1 - t
+            pieces.append(a * u**3 + 3 * b * u * u * t + 3 * c * u * t * t + d * t**3)
+        poly = np.rint(np.vstack(pieces) * 16).astype("int32")
+        cv.fillPoly(result, [poly], 255, cv.LINE_AA, shift=4)
     elif kind == "poly":
         require(
             values.ndim == 2 and values.shape[1] == 2 and values.shape[0] >= 3,
@@ -62,7 +79,59 @@ def paint(region, shape, keys, index):
     return alpha * opacity
 
 
+def projection(a):
+    from pathlib import Path
+
+    from .common import box, png
+    from .fields import field
+    from .integrity import check_scope, native_file
+
+    require(a.roi_meta and not a.spec, "Use an existing mask + ROI metadata or a new region spec")
+    meta = load(a.roi_meta)
+    m = ready(inspect_media(a.source, hash_file=True))
+    require(m["sha256"] == meta["shot_sha256"], "Mask projection needs the exact prepared native shot")
+    native_file(a.project_mask, m, "scope" if a.binary else "coverage")
+    w, h = meta["packed_dims"]
+    out = Path(a.output)
+    out.mkdir(parents=True, exist_ok=True)
+    records = {}
+    wanted = {v["shot_frame"]: v for v in meta["heroes"].values()}
+    for i, plane in enumerate(field(a.project_mask, m)):
+        if i not in wanted:
+            continue
+        hero = wanted[i]
+        j = hero["roi_frame"]
+        require(i == j + meta["active_span"][0], "Clock mismatch")
+        r = meta["roi_path"][j] if "roi_path" in meta else meta["roi"]
+        x, y, rw, rh = box(r, m["width"], m["height"])
+        patch = plane[y : y + rh, x : x + rw]
+        projected = cv.resize(patch, (w, h), interpolation=cv.INTER_AREA if w <= rw else cv.INTER_LINEAR)
+        if a.binary:
+            check_scope(plane)
+            # No new authority from partial resampling cells.
+            projected = (projected >= 0.999999).astype("f")
+            check_scope(projected)
+        dest = out / f"f{j:06d}.png"
+        ensure_output(dest, a.source, a.roi_meta, a.project_mask)
+        png(dest, u8(projected))
+        records[str(j)] = dict(png=str(dest), sha256=sha(dest), shot_frame=i, roi=r, root=hero["sha256"])
+    require(records and len(records) == len(meta["heroes"]), "Missing or duplicate projected anchor")
+    return save(
+        a.report,
+        dict(
+            status="REVIEW",
+            packed_sha256=meta["packed_sha256"],
+            input_sha256=sha(a.project_mask),
+            frames=records,
+        ),
+    )
+
+
 def regions(a):
+    if a.project_mask:
+        require(not a.snap_radius and not a.scope_mask, "Project separately from edge refinement")
+        return projection(a)
+    require(a.spec and not a.roi_meta, "Supply --spec or project an existing mask")
     spec = load(a.spec)
     m = ready(inspect_media(a.source, hash_file=True))
     n = m["count"]
@@ -88,6 +157,31 @@ def regions(a):
         require(r.get("op", "add") in ("add", "subtract", "intersect"), "Bad region boolean")
         records.append((r, ks, s, e))
 
+    snap_stats = {}
+    guidance = None
+    if a.snap_radius:
+        from .edgefit import snap_edge
+        from .fields import matte_image
+        from .integrity import check_scope, native_file
+
+        require(
+            not temporal and not a.binary and a.scope_mask,
+            "Edge snap is an opaque still seed only; supply a fixed native binary scope",
+        )
+        require(0 <= a.reference_frame < n, "Bad edge reference frame")
+        require(
+            not any(r.get("feather_px") for r, _, _, _ in records),
+            "Do not fit a silhouette on soft optics",
+        )
+        native_file(a.scope_mask, m, "scope")
+        fence = matte_image(a.scope_mask, w, h)
+        check_scope(fence)
+        guidance = Color.of(m).rgb(
+            next(frames(a.source, m, start=a.reference_frame, stop=a.reference_frame + 1))
+        )
+    else:
+        require(not a.scope_mask, "On regions, --scope-mask is for edge fitting only")
+
     def plane(i):
         alpha = np.full((h, w), 1.0 if spec.get("base") == "white" else 0.0, "f")
         for r, ks, s, e in records:
@@ -100,6 +194,11 @@ def regions(a):
                     alpha *= 1 - val
                 else:
                     np.minimum(alpha, val, out=alpha)
+        if guidance is not None:
+            alpha, metrics = snap_edge(guidance, alpha, a.snap_radius, fence, feather=a.edge_width)
+            snap_stats.update(metrics)
+        if a.binary:
+            return (alpha >= 0.5).astype("f")
         return alpha
 
     with atomic(out) as t:
@@ -157,6 +256,8 @@ def regions(a):
             status="REVIEW",
             active=spans(active),
             coverage_peak=peak / (w * h),
+            edge_measurement=snap_stats,
+            reference_frame=a.reference_frame if a.snap_radius else None,
             output=str(out),
             source_sha256=m["sha256"],
             sha256=sha(out),

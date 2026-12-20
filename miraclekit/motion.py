@@ -257,11 +257,27 @@ def propagate(a):
     m = ready(inspect_media(a.source))
     n = m["count"]
     H, W = m["height"], m["width"]
+    from .common import sha
+    from .fields import field
+    from .integrity import check_scope, native_file
+
     spec = load(a.seeds)
+    require(
+        isinstance(spec, dict) and all(x.isdecimal() and str(int(x)) == x for x in spec),
+        "Use canonical zero-based seed indices",
+    )
+    require(0 < a.max_gap <= 120 and a.side >= 64, "Invalid propagation gap or resolution")
+    require(a.native or not (a.scope_mask or a.protect_mask), "Use native for protected tracking")
+    if a.native:
+        native_file(a.scope_mask, m, "scope")
+        native_file(a.protect_mask, m, "protect")
     seeds = {int(i): Path(a.seeds).parent / p for i, p in spec.items()}
     require(seeds and all(0 <= i < n for i in seeds), "Invalid seed indices")
     require(Path(a.output).suffix == ".npy", "Float matte output must be .npy")
-    ensure_output(a.output, a.source, a.seeds, *seeds.values())
+    ensure_output(a.output, a.source, a.seeds, a.scope_mask, a.protect_mask, *seeds.values())
+    if a.native:
+        for path in seeds.values():
+            native_file(path, m, "seed")
     hidden = set(ids(a.hidden, n))
     require(not hidden.intersection(seeds), "An anchor frame cannot be hidden")
     ratio = min(1, max(64, a.side) / max(H, W))
@@ -277,7 +293,13 @@ def propagate(a):
             graycache[i] = cv.resize(
                 (q[0] >> (avg.depth - 8)).astype("uint8"), (w, h), interpolation=cv.INTER_AREA
             )
-        dst = np.lib.format.open_memmap(out, mode="w+", dtype="float32", shape=(n, h, w))
+        dst = np.lib.format.open_memmap(
+            out, mode="w+", dtype="float32", shape=(n, H, W) if a.native else (n, h, w)
+        )
+        if a.native:
+            combined = np.memmap(Path(td) / "merged", mode="w+", dtype="float32", shape=(n, h, w))
+        else:
+            combined = dst
 
         def pass_dir(direction, graycache=graycache):
             mask = None
@@ -323,7 +345,7 @@ def propagate(a):
             )
             if i not in hidden and (score < 0.34 or disagree > 0.33):
                 cold.append(i)
-            dst[i] = (
+            combined[i] = (
                 v
                 if i in seeds
                 else clamp(0.75 * v + 0.25 * guided(graycache[i].astype("f") / 255, v, 3))
@@ -331,14 +353,44 @@ def propagate(a):
             scores.append(
                 {"frame": i, "confidence": round(score, 3), "disagreement": round(disagree, 3)}
             )
+        if a.native:
+            for i, (q, scope, protect) in enumerate(
+                zip(frames(a.source, m), field(a.scope_mask, m), field(a.protect_mask, m), strict=True)
+            ):
+                if scope is not None:
+                    check_scope(scope)
+                if i in hidden:
+                    dst[i] = 0
+                    continue
+                if i in seeds:
+                    v = matte_image(seeds[i], W, H)
+                else:
+                    v = cv.resize(combined[i], (W, H), interpolation=cv.INTER_LINEAR)
+                    lo = q[0].astype("f") / avg.peak
+                    # Refine unknown transition values only. Preserve fractional alpha and disconnect holes.
+                    fine = guided(lo, v, r=min(8, max(2, round(2 / ratio))))
+                    v = clamp(v + (fine - v) * (0.35 * 4 * v * (1 - v)))
+                if scope is not None:
+                    if float(v[scope == 0].sum()) > max(1, float(v.sum()) * 0.02):
+                        cold.append(i)
+                    v = v * scope
+                if protect is not None:
+                    v = v * (1 - protect)
+                    v[protect >= 0.98] = 0
+                if not np.any(v > 0.01):
+                    cold.append(i)
+                dst[i] = v
         dst.flush()
-        del dst, weights, graycache
+        del dst, weights, graycache, combined
     return save(
         a.report,
         dict(
             status="HOLD" if cold else "REVIEW",
             frames=n,
-            add_keyframes=sorted(cold),
+            add_keyframes=sorted(set(cold)),
+            native=a.native,
+            source_sha256=sha(a.source),
+            mask_sha256=sha(a.output),
             mask=a.output,
             proxy=[w, h],
             measurements=scores[::-1],

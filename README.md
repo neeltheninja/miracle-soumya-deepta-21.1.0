@@ -1,6 +1,10 @@
-# Miracle Edit · 21.1.0
+# Miracle Edit · 22.0.0
 
 Reproducible shot editing and finishing for Manto. The workflow is **`miracle-soumya-deepta`**. Its launcher is [miracle-soumya-deepta.md](miracle-soumya-deepta.md). Frame comparisons, shot groups and still reviews open in **Manto Artifacts**. GitHub hosts only code, configuration, tests and documentation. No personal footage, live media bindings, external UI hosting, paid SDK, model weights or credentials belong in this repository.
+
+## Production entry point
+
+Use `bash operate.sh` for the guided workflow. `bash run.sh` remains the low-level development CLI; its examples are not an approval path. Read [the full command](miracle-soumya-deepta.md), [operator handbook](docs/OPERATOR.md), [color stack](docs/LAYERS.md) and [method notes](docs/METHODS.md). No host calls are made by the kit. Ask separately about preservation and generation, preview, verify every guide before reuse, keep receipts for assembly and inspect human-visible edges even if the outside metric is zero. No automatic promotion from review to approved. Keep production data outside this folder.
 
 ## Reproducible checkout
 

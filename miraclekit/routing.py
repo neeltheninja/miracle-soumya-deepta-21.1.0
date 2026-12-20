@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import math
-from pathlib import Path
 
 from PIL import Image
 
-from .common import aspect_ok, load, require, save, sha
-from .media import inspect_media, ready
+from .common import aspect_ok, require, sha
 from .prep import window_bounds
 
 MUSE = "muse_video_2"
@@ -20,6 +18,7 @@ HW = "happywan_preview"
 COMPOSITE = "ltx_2_5_compositing"
 OMNI = "gemini-omni-1.2-flash"
 LOCAL = {
+    "layers",
     "tint",
     "gain",
     "bg",
@@ -65,6 +64,8 @@ def validate_brief(b):
         tag = member.get("tag", "").strip().casefold()
         require(tag and tag not in tags, "Give every cast member a different visible tag")
         tags.append(tag)
+    if "strict" in b:
+        require(type(b["strict"]) is bool, "Use an explicit boolean for strict")
     if b.get("strict"):
         require(
             op not in ("previs", "restyle", "rebuild"),
@@ -86,6 +87,10 @@ def validate_brief(b):
 def plan(b, m, roi=None):
     validate_brief(b)
     op = b["operation"]
+    require(
+        isinstance(b.get("risks", []), list) and all(type(t) is str for t in b.get("risks", [])),
+        "Use a list of risk codes",
+    )
     risk = set(b.get("risks", []))
     model = b.get("model")
     n = m["count"]
@@ -127,6 +132,7 @@ def plan(b, m, roi=None):
     if op in LOCAL:
         require(not model, "Local operations do not accept a generation model")
         needed = {
+            "layers": ["native named masks, chronological linear-light recipe and occluder controls"],
             "glass": [
                 "coverage",
                 "registered old and new backplates",
@@ -156,11 +162,11 @@ def plan(b, m, roi=None):
             finish="do not force new duration or framing through a fixed-length splice",
         )
     # Moving topology and glass need a coherent whole, not the original silhouette.
-    mode = "global-restyle" if op in ("previs", "restyle") else "direct"
+    mode = "global-restyle" if op in ("previs", "restyle") or b.get("global") else "direct"
     if b.get("strict"):
         mode = "smart-seam"
         assist.append("independent allowed and protected regions, lossless archive")
-    elif (roi and not roi["full_frame"]) or "tiny" in risk:
+    elif (roi and not roi["full_frame"]) or (not roi and "tiny" in risk):
         mode = "window"
         assist.append("safe native crop, including motion and all receivers")
     if "tiny" in risk and not roi:
@@ -180,10 +186,30 @@ def plan(b, m, roi=None):
     if op in ("restyle", "previs") and mode == "window":
         problems.append("GLOBAL_NEEDS_FULL_FRAME")
     if not model:
-        model = SEED if dur >= 4 else WAN
+        model = (
+            SEED
+            if 4 <= dur <= 30 or dur > 45
+            else (HW if dur > 30 and 24 <= fps <= 60 else ("seedance_2_0" if 2 <= dur < 4 else WAN))
+        )
         result["selection"] = "proposed source-edit route; confirm access, cost and intent before use"
     require(
-        model in (SEED, FLASH, HW, WAN, "wan_3_0_prime", "happywan_prime", LTX, COMPOSITE, OMNI, MUSE),
+        model
+        in (
+            SEED,
+            "seedance_2_6",
+            "seedance_2_0",
+            "seedance_2_0_fast",
+            "seedance_2_0_mini",
+            FLASH,
+            HW,
+            WAN,
+            "wan_3_0_prime",
+            "happywan_prime",
+            LTX,
+            COMPOSITE,
+            OMNI,
+            MUSE,
+        ),
         "Select a source editor, not a reference-only video generator",
     )
     result.update(
@@ -245,6 +271,22 @@ def plan(b, m, roi=None):
             ]
         )
         return result
+    resolution = b.get("resolution", "720p")
+    if model not in (LTX, COMPOSITE):
+        caps = {
+            SEED: {"480p", "720p", "1080p", "2160p"},
+            "seedance_2_6": {"720p", "1080p", "2160p"},
+            "seedance_2_0": {"480p", "720p", "1080p", "2160p"},
+            "seedance_2_0_fast": {"720p"},
+            "seedance_2_0_mini": {"720p"},
+            FLASH: {"480p", "720p"},
+            OMNI: {"720p", "1080p", "2160p"},
+        }
+        if resolution not in caps.get(model, {"480p", "720p", "1080p"}):
+            problems.append("UNSUPPORTED_RESOLUTION")
+        result["resolution"] = resolution
+        if b.get("strict") and min(w, h) > int(resolution[:-1]) and not b.get("upscale"):
+            problems.append("NEED_NATIVE_SOURCE_DETAIL_OR_APPROVED_UPSCALE")
     if m.get("is_hdr"):
         problems.append("PREPARE_APPROVED_SDR_PROXY")
     if model == LTX:
@@ -283,6 +325,12 @@ def plan(b, m, roi=None):
     else:
         minimum = 4
         min_in = 4
+        if model in ("seedance_2_0", "seedance_2_0_fast", "seedance_2_0_mini"):
+            min_in = 1.8
+            limit = 15
+            ref_limit = 9
+            if b.get("aspect") not in (None, "16:9", "9:16", "1:1"):
+                problems.append("CHECK_ASPECT")
         if model in (WAN, "wan_3_0_prime"):
             minimum = 2
             min_in = 1
@@ -318,8 +366,7 @@ def plan(b, m, roi=None):
             problems.append("COMBINED_DURATION_LIMIT")
         maxframes = math.floor(limit * fps + 0.0001)
         result["seconds"] = seconds
-        if model == FLASH:
-            result["resolution"] = "720p"
+
     if refs > ref_limit:
         problems.append("TOO_MANY_GUIDES")
     if n > maxframes:
@@ -330,17 +377,7 @@ def plan(b, m, roi=None):
     return result
 
 
-def handoff(a):
-    info = ready(inspect_media(a.source, hash_file=True))
-    b = load(a.brief)
-    roi = load(a.roi_meta) if a.roi_meta else None
-    if roi:
-        require(
-            info["sha256"] == roi["packed_sha256"],
-            "Use the exact packed shot that produced these guides",
-        )
-    result = plan(b, info, roi)
-    result["source_sha256"] = info["sha256"]
+def board_info(a, result):
     if a.board:
         require(
             result["scope"] == "reconstruction" and len(a.board) == result["image_count"],
@@ -358,38 +395,10 @@ def handoff(a):
             else:
                 item["role"] = "opening"
             result["board"].append(item)
-    if a.guides:
-        require(result["scope"] != "reconstruction", "Do not treat timed locks as Muse references")
-        guide_records = []
-        for f in a.guides:
-            record = load(f)
-            p = Path(f).parent / record["file"]
-            require(
-                record["status"] == "REVIEW" and p.is_file() and sha(p) == record["sha256"],
-                "Missing, rejected or modified keyframe",
-            )
-            with Image.open(p) as image:
-                if result.get("model") == LTX:
-                    require(
-                        aspect_ok(image.size, (info["width"], info["height"]))
-                        and p.stat().st_size <= 14_500_000,
-                        "Keyframe aspect/size mismatch",
-                    )
-            guide_records.append(record)
-        if result.get("model") == LTX:
-            require(
-                1 <= len(guide_records) <= 10
-                and (bool(result.get("guide_times")) or len(guide_records) == 1),
-                "Invalid LTX guide set",
-            )
-        if result.get("guide_times"):
-            require(len(guide_records) == len(result["guide_times"]), "Need one locked guide per time")
-        if result.get("model") == LTX and roi:
-            keys = sorted(roi["heroes"].values(), key=lambda k: k["keyframe_time"])
-            indices = {item["keyframe_time"]: item["sha256"] for item in keys}
-            for k, t in zip(guide_records, result.get("guide_times", [])):
-                require(
-                    t in indices and indices[t] == k.get("base_sha256"), "Wrong base anchor or order"
-                )
-        result["guide_hashes"] = [x["sha256"] for x in guide_records]
-    return save(a.out_json, result)
+    return {"board": result["board"]}
+
+
+def handoff(a):
+    from .handoff import proposal
+
+    return proposal(a)

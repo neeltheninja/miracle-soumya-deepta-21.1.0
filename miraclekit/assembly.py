@@ -40,6 +40,14 @@ def overlap_cost(p, q, peak):
 
 
 def stitch(a):
+    from .checked import check_windows, governed
+
+    if a.window_audits or governed():
+        return check_windows(a, _stitch)
+    return _stitch(a)
+
+
+def _stitch(a):
     sm = ready(inspect_media(a.source, hash_file=True))
     dst = Color.of(sm)
     spec = load(a.windows_json)
@@ -290,6 +298,9 @@ def splice(a):
             "Shot color tags/bit depth differ. Conform explicitly or review --convert.",
         )
         infos[k] = info
+    from .checked import enforce_shots
+
+    audited = enforce_shots(a, m, edits, infos)
     fast = False
     if not a.force_render:
         with TemporaryDirectory() as d:
@@ -312,6 +323,7 @@ def splice(a):
             source_sha256=m["sha256"],
             layout=[[x["shot"], x["start_frame"], x["end_frame"]] for x in m["shots"]],
             parent_sha256=parent,
+            shot_audits=audited,
             output_sha256=receipt["file_sha256"],
             shots={
                 str(k): {
@@ -328,6 +340,7 @@ def splice(a):
         status="REVIEW",
         mode="verified_copy" if fast else "lossless_encode" if a.archival else "web_encode",
         edited_shots=sorted(edits),
+        shot_audits=audited,
         manifest=a.save_manifest,
         unmapped=m["unmapped_streams"],
     )

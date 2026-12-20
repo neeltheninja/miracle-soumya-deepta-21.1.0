@@ -1,3 +1,5 @@
+> **22.0.0:** For real work start with [the operator contract](OPERATOR.md). The examples below describe individual low-level mechanisms or historical tests, not complete authorizations. In particular, separate hard binary permissions from soft coverage; use operate.sh, precision receipts, reviewed handoffs and matching archival splice audits. Do not treat historical counts as current.
+
 # Field guide · from the source to review
 
 Commands here use Bash from a **separate working directory** next to a verified checkout named `engine`. `M` is a shell abbreviation for the executable. Do not run jobs in the repository; no private source or review files belong in a git commit.

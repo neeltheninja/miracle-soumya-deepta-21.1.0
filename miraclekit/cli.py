@@ -142,6 +142,7 @@ def parser():
         req(v, "source", "out-dir")
         sound(v)
         strings(v, "scope-mask", "need-mask", "effect-mask", "protect-mask", "hard-frames")
+        strings(v, "ticket")
         flags(v, "quick", "archival", "keep-10bit", "strict", "compare", "overwrite", "albedo-mode")
         numeric(v, crf=14, temporal=0.4, restore_detail=0.5, max_drift=12.0, min_change=3.0)
 
@@ -165,7 +166,23 @@ def parser():
     req(v, "source", "brief")
     strings(v, "roi-meta", "out-json")
     v.add_argument("--guides", nargs="+")
+    v.add_argument("--phase", choices=("survey", "offer", "dispatch"), default="survey")
+    strings(
+        v,
+        "lead",
+        "recipe",
+        "master",
+        "consent",
+        "mask",
+        "witness-mask",
+        "scope-mask",
+        "need-mask",
+        "effect-mask",
+        "protect-mask",
+        "focus-mask",
+    )
     v.add_argument("--board", nargs="+")
+    strings(v, "preview-dir", "preview-frames")
     v = command(
         "auto-roi",
         prep.prepare,
@@ -203,6 +220,8 @@ def parser():
     req(v, "source", "windows-json", "output")
     v.add_argument("--clips", nargs="+", required=True)
     flags(v, "archival", "keep-10bit")
+    v.add_argument("--window-audits", nargs="+")
+    strings(v, "scope-mask", "protect-mask", "need-mask", "effect-mask", "hard-frames")
     strings(v, "report")
     numeric(v, max_join=12.0)
     sound(v)
@@ -218,7 +237,10 @@ def parser():
     numeric(v, alpha_thresh=2, t=22.0)
     v.add_argument("--mode", choices=("auto", "scrub_rgba", "flat_lay", "crop_box"), default="auto")
     v = command("lock-kf", stills.lock, "Check registration and write a measured, native-size keyframe")
-    req(v, "edited", "output")
+    req(v, "output")
+    strings(v, "edited", "parent", "lead", "focus-mask", "need-mask", "recipe")
+    flags(v, "precision")
+    v.add_argument("--frame", type=int)
     strings(
         v,
         "base",
@@ -249,15 +271,20 @@ def parser():
         regions.regions,
         "Make an independent editable region or witness track from authored keys",
     )
-    req(v, "source", "spec", "output")
+    req(v, "source", "output")
+    strings(v, "spec", "project-mask", "roi-meta")
     strings(v, "report", "preview", "hard-frames")
+    flags(v, "binary")
+    strings(v, "scope-mask")
+    numeric(v, snap_radius=0, reference_frame=0, edge_width=1.35)
     v = command(
         "track",
         motion.propagate,
         "Bidirectional soft mask propagation from short-interval anchor mattes",
     )
     req(v, "source", "seeds", "output")
-    strings(v, "report", "hidden")
+    strings(v, "report", "hidden", "scope-mask", "protect-mask")
+    flags(v, "native")
     numeric(v, max_gap=24, side=720)
     for key, label in [
         ("finish", "Conform a candidate without a moving silhouette seam"),
@@ -269,7 +296,7 @@ def parser():
         strings(v, "roi-meta", "roi", "active-span", "anchor")
         v.add_argument("--extra", nargs="+")
         v.add_argument("--mode", choices=["direct", "window"])
-        strings(v, "witness-mask", "focus-mask")
+        strings(v, "witness-mask", "focus-mask", "candidate-record")
         flags(
             v,
             "global-restyle",
@@ -293,11 +320,14 @@ def parser():
             split_min_frac=0.0,
             feather=56,
             push=18,
+            reach=32,
             taper=22,
             seam_limit=18.0,
         )
         v.add_argument("--change-threshold", type=float)
-        v.add_argument("--timing", choices=["auto", "exact", "uniform", "stretch"], default="auto")
+        v.add_argument(
+            "--timing", choices=["auto", "exact", "uniform", "stretch", "content"], default="auto"
+        )
     v = command(
         "local-fx",
         effects.local_fx,
@@ -305,6 +335,8 @@ def parser():
     )
     render_args(v)
     v.add_argument("--mode", choices=sorted(routing.LOCAL), required=True)
+    strings(v, "recipe")
+    flags(v, "chroma-margin")
     strings(
         v,
         "mask",
@@ -349,6 +381,7 @@ def parser():
     v = command("splice", assembly.splice, "Build a new version or replace selected shot IDs")
     req(v, "source", "meta", "output")
     strings(v, "manifest", "save-manifest", "report")
+    v.add_argument("--shot-audits", nargs="+")
     v.add_argument("--edits", nargs="+")
     flags(v, "archival", "force-render", "convert")
     numeric(v, crf=14)
@@ -365,6 +398,7 @@ def parser():
     req(v, "source", "candidate", "out-dir")
     strings(v, "hard-frames", "scope-mask", "need-mask", "effect-mask", "protect-mask")
     flags(v, "quick", "exact", "local")
+    strings(v, "transition-report", "decisions")
     sound(v)
     numeric(v, max_drift=12.0, min_change=3.0)
     v = command("review", review.build, "Prepare a single-clock proxy for Manto Artifacts")
@@ -464,7 +498,7 @@ def batch_command(a):
                 save(a.report, result)
                 raise
             state = data.get("status", "REVIEW")
-            if state == "HOLD" or state.startswith("CONFIRM"):
+            if state in ("HOLD", "AWAIT_APPROVAL", "PLAN") or state.startswith("CONFIRM"):
                 result["status"] = state
                 result["stopped_at"] = name
                 break
@@ -494,6 +528,9 @@ def main(argv=None):
         TypeError,
         RuntimeError,
         ArithmeticError,
+        StopIteration,
+        AttributeError,
+        EOFError,
         IndexError,
         sp.CalledProcessError,
         cv.error,

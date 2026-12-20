@@ -187,11 +187,15 @@ class Color:
         )
         return encoded if self.trc == source.trc else encode(decode(encoded, source.trc), self.trc)
 
-    def planes(self, rgb, source=None, base=None, allow=None, strict=True):
+    def planes(self, rgb, source=None, base=None, allow=None, strict=True, chroma_fence=None):
         """No-op is exactly source. Partial 2x2 permissions are never rounded out in strict mode."""
         lo, yr, cr, mid = self.units
         kr, kb = MATRIX[self.matrix]
         d = clamp(rgb) if base is None else clamp(rgb) - base
+        if source is not None:
+            # Filtering must not borrow a residual from a denied/protected sample.
+            require(allow is not None and base is not None, "A residual needs its source and support")
+            d[~allow] = 0
         dy = luminance(d, kr, kb)
 
         def chroma(i, k):
@@ -217,7 +221,18 @@ class Color:
         if source is None:
             return quant(lo + yr * dy), quant(mid + cr * du), quant(mid + cr * dv)
         require(allow is not None and base is not None, "A residual needs its source and support")
-        chroma_ok = cells(allow).all(axis=(1, 3)) if strict else cells(allow).any(axis=(1, 3))
+        from .integrity import chroma_support
+
+        if chroma_fence is not None:
+            require(
+                strict and chroma_fence.shape == allow.shape and not (allow & ~chroma_fence).any(),
+                "Invalid chroma write fence",
+            )
+        chroma_ok = (
+            chroma_support(allow if chroma_fence is None else chroma_fence, self.chroma)
+            if strict
+            else cells(allow).any(axis=(1, 3))
+        )
         y, u, v = source
         return (
             np.where(allow, quant(y + yr * dy), y),
@@ -254,7 +269,7 @@ def oklab(linear):
     return cv.transform(np.cbrt(np.maximum(cv.transform(linear, m1), 0)), m2)
 
 
-def from_lab(lab):
+def from_lab(lab, *, clip=True):
     m1 = np.float32(
         [
             [1, 0.3963377774, 0.2158037573],
@@ -269,4 +284,5 @@ def from_lab(lab):
             [-0.0041960863, -0.7034186147, 1.707614701],
         ]
     )
-    return clamp(cv.transform(cv.transform(lab, m1) ** 3, m2))
+    data = cv.transform(cv.transform(lab, m1) ** 3, m2)
+    return clamp(data) if clip else data

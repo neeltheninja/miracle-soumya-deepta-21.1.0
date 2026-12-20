@@ -86,7 +86,7 @@ def descriptor(y):
     return v / max(float(np.linalg.norm(v)), 1e-6)
 
 
-def align_indices(source, edit, radius=4, *, uniform=False):
+def align_indices(source, edit, radius=4, *, uniform=False, search_equal=False):
     """No frame synthesis. Regularize skips/repeats and fall back to a uniform timeline for ambiguous content."""
     n = len(source)
     k = len(edit)
@@ -96,7 +96,7 @@ def align_indices(source, edit, radius=4, *, uniform=False):
     require(k >= 2, "A one-frame candidate cannot cover a moving shot")
     lin = np.linspace(0, k - 1, n)
     baseline = np.rint(lin).astype(int).tolist()
-    if n == k or uniform or min(n, k) < 6:
+    if (n == k and not search_equal) or uniform or min(n, k) < 6:
         return baseline
     step = (k - 1) / (n - 1)
     width = max(1, min(int(radius), 10))
@@ -153,7 +153,7 @@ def mapping(path, m, cm, active, packed, *, mode="auto", packed_rate=None, rois=
             count == packed and abs(cm["fps"] - (packed_rate or m["fps"])) < 0.003,
             "Expected exact candidate clock",
         )
-    if n == usable:
+    if n == usable and mode != "content":
         return list(range(n))
     if mode == "stretch" or mode == "uniform":
         return align_indices([0] * n, [0] * usable, uniform=True)
@@ -178,4 +178,4 @@ def mapping(path, m, cm, active, packed, *, mode="auto", packed_rate=None, rois=
     for i, y in enumerate(thumb_stream(cm["_path"], cm, 192, 108)):
         if i < usable:
             G.append(descriptor(y))
-    return align_indices(S, G)
+    return align_indices(S, G, search_equal=mode == "content")

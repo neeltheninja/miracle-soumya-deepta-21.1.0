@@ -317,6 +317,21 @@ def _save_result(a, base, pixels, alpha, report, occ=None):
 
 
 def lock(a):
+    from .checked import governed
+
+    require(
+        a.precision or not governed(),
+        "Operator mode requires --precision with actual root and review assets",
+    )
+    if a.precision:
+        from .precision import snap
+
+        return snap(a)
+    require(
+        a.edited
+        and not (a.parent or a.lead or a.focus_mask or a.need_mask or a.recipe or a.frame is not None),
+        "Use --precision for measured anchors or supply --edited for legacy lock",
+    )
     ensure_output(a.output, a.edited, a.base, a.original, a.roi_meta, a.edit_mask, a.occluder_matte)
     raw = load_rgb(a.edited)
     rh, rw = raw.shape[:2]

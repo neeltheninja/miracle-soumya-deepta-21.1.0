@@ -231,4 +231,9 @@ def _process(a, m, stats):
 def local_fx(a):
     m = ready(inspect_media(a.source, hash_file=True))
     stats = dict(mode="local-fx:" + a.mode, strict=a.strict)
+    if a.mode == "layers":
+        from .grade import render_stack
+
+        return write_delivery(a, m, render_stack(a, m, stats), stats)
+    require(not (a.recipe or a.chroma_margin), "Use --mode layers with --recipe")
     return write_delivery(a, m, _process(a, m, stats), stats)

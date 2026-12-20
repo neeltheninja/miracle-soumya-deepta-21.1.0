@@ -47,7 +47,9 @@ def verify(expected=None, root=ROOT):
         raise ValueError(
             "Missing, extra or modified file. Use a clean release tree, with the virtualenv outside it."
         )
-    body = (root / "skill/launcher.template.md").read_text("utf-8").replace("@@MANIFEST@@", digest(control))
+    body = (
+        (root / "skill/launcher.template.md").read_text("utf-8").replace("@@MANIFEST@@", digest(control))
+    )
     if (root / "miracle-soumya-deepta.md").read_bytes() != body.encode():
         raise ValueError(
             "Launcher differs from the verified template. A bound launcher goes OUTSIDE this tree."

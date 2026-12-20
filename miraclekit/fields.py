@@ -67,6 +67,9 @@ def field(path, m, kind="mask"):
         require(not sequence or len(data) == n, "Field time axis must equal frame count")
         for i in range(n):
             x = data[i] if sequence else data
+            # Float memmap inputs are immutable. Operators may make local holdout edits.
+            if not x.flags.writeable:
+                x = x.copy()
             if kind == "flow":
                 require(
                     x.shape == (h, w, 2) and x.dtype.kind == "f",
@@ -165,7 +168,11 @@ def refine(guide, a, amount=0.45):
     soft = ((a > 0.01) & (a < 0.99)).mean()
     blend = amount * (0.3 if soft > 0.004 else 1)
     v = guided(guide, a)
-    return clamp(a + blend * (v - a))
+    out = clamp(a + blend * (v - a))
+    # Guidance may refine uncertainty, not invent coverage or cut holes into sure foreground.
+    out[a <= 0] = 0
+    out[a >= 1] = 1
+    return out
 
 
 def remap(arr, delta, *, black=False):

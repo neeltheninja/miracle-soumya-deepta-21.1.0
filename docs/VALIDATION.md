@@ -1,3 +1,5 @@
+> **22.0.0:** For real work start with [the operator contract](OPERATOR.md). The examples below describe individual low-level mechanisms or historical tests, not complete authorizations. In particular, separate hard binary permissions from soft coverage; use operate.sh, precision receipts, reviewed handoffs and matching archival splice audits. Do not treat historical counts as current.
+
 # Verification record and boundaries
 
 ## What was exercised

@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 
 from .common import gray, ids, require, save, spans, u8
 from .fields import field, remap
+from .integrity import check_scope, island_check, native_file
 from .media import frames, inspect_media, ready, same_clock, verify_audio
 from .motion import flow
 from .transfer import Color, cells
@@ -81,6 +82,9 @@ def audit(
     same_clock(s, v)
     cs, cvd = Color.of(s), Color.of(v)
     if exact:
+        require(allow is not None, "Exact verification requires independently approved native scope")
+        for name, f in [("scope", allow), ("protect", protect), ("need", need), ("effect", effect)]:
+            native_file(f, s, name)
         require(cs == cvd, "Strict audit requires identical source and output color descriptors")
     out = Path(output)
     out.mkdir(parents=True, exist_ok=True)
@@ -109,6 +113,7 @@ def audit(
     protect_frames = 0
     effects_frames = 0
     max_flicker = 0
+    rgb_peak = 0.0
     source_iter = frames(source, s)
     video_iter = frames(video, v)
     for i, (qa, qb, guard, fence, goal, secondary) in enumerate(
@@ -122,6 +127,8 @@ def audit(
             strict=True,
         )
     ):
+        if exact:
+            check_scope(fence)
         A = cs.rgb(qa)
         B = cs.convert(cvd.rgb(qb), cvd)
         delta = np.max(np.abs(B - A), axis=2) * 255
@@ -143,6 +150,11 @@ def audit(
                 d = _plane_max(qa, qb, fixed)
                 mx = max(mx, d)
                 row["protected_max_native"] = d
+                rgb = float(delta[fixed].max())
+                rgb_peak = max(rgb, rgb_peak)
+                row["protected_rgb_max_255"] = rgb
+                if rgb > 0:
+                    flag("RGB_FOOTPRINT_LEAK", i)
                 if d:
                     flag("LOCK_LEAK", i)
             else:
@@ -156,7 +168,21 @@ def audit(
             if witness is None:
                 continue
             region = (witness > 0.1) & ~fixed
+            if (
+                exact
+                and (
+                    (witness > 0.1)
+                    & (fence == 0)
+                    & ~(guard >= 0.98 if guard is not None else np.zeros_like(fixed))
+                ).any()
+            ):
+                flag("WITNESS_OUTSIDE_SCOPE", i)
             if region.any():
+                if exact:
+                    report = island_check(region, delta, min_change)
+                    row[key + "_clusters"] = report
+                    if report["missed"]:
+                        flag("MISSING_" + key.upper() + "_ISLAND", i)
                 if key == "required":
                     required_frames += 1
                 else:
@@ -173,8 +199,10 @@ def audit(
             ga = cv.resize(u8(gray(A)), size, interpolation=cv.INTER_AREA)
             gb = cv.resize(u8(gray(B)), size, interpolation=cv.INTER_AREA)
             signal = cv.resize((B - A) * 255, size, interpolation=cv.INTER_AREA)
+            current_a = cv.resize(A * 255, size, interpolation=cv.INTER_AREA)
+            current_b = current_a + signal
             if prev is not None:
-                pa, pb, res = prev
+                pa, pb, res, prev_a, prev_b = prev
                 motion = float(cv.absdiff(ga, pa).mean())
                 new_motion = float(cv.absdiff(gb, pb).mean())
                 if motion > 2.0 and new_motion < 0.12:
@@ -192,8 +220,20 @@ def audit(
                         max_flicker = max(max_flicker, val)
                         row["motion_compensated_p90"] = round(val, 3)
                         if val > 34:
+                            # A source hue transition can invert the sign of a residual. Keep the
+                            # flag and quantify motion-relative source vs output innovation separately.
+                            sa = np.abs(current_a - remap(prev_a, rev, black=True)).max(axis=2)[active]
+                            sb = np.abs(current_b - remap(prev_b, rev, black=True)).max(axis=2)[active]
+                            row["temporal_challenge"] = {
+                                key: round(float(np.percentile(v, 90)), 3)
+                                for key, v in [
+                                    ("source_p90", sa),
+                                    ("output_p90", sb),
+                                    ("excess_p90", np.maximum(0, sb - sa)),
+                                ]
+                            }
                             flag("INSPECT_TEMPORAL_SPIKE", i)
-            prev = (ga, gb, signal)
+            prev = (ga, gb, signal, current_a, current_b)
         if i in moments:
             tile = _pair_view(u8(A), u8(B), i, out)
             if len(thumbs) < 12:
@@ -214,8 +254,11 @@ def audit(
         tri.paste(t, (0, i * 218))
     tri.save(out / "qa_triage.jpg", quality=96)
     (out / "frames.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    from .common import sha
+
+    measure_hash = sha(out / "frames.jsonl")
     groups = {k: spans(v) for k, v in issues.items()}
-    hold = any(k != "INSPECT_TEMPORAL_SPIKE" for k in issues)
+    hold = bool(issues) if exact else any(k != "INSPECT_TEMPORAL_SPIKE" for k in issues)
     report = dict(
         status="HOLD" if hold else "REVIEW",
         frames=n,
@@ -229,10 +272,13 @@ def audit(
         issues=groups,
         interval_convention="zero based, stop exclusive",
         measurements="frames.jsonl",
+        measurements_sha256=measure_hash,
         samples=moments,
         changed_frames=changed_frames,
         required_frames=required_frames,
         indirect_frames=effects_frames,
+        exact_decoder_rgb_max_255=rgb_peak if exact else None,
+        decoder="miracle linear-interpolated chroma reconstruction, not arbitrary playback filters",
         protected_metric=(
             "all native Y and shared UV samples"
             if exact
@@ -248,6 +294,14 @@ def audit(
 
 
 def audit_command(a):
+    if a.transition_report or a.decisions:
+        from .checkpoints import challenge
+
+        require(
+            a.transition_report and a.decisions,
+            "Supply both the actual report and an explicit user decision",
+        )
+        return challenge(a)
     return audit(
         a.source,
         a.candidate,
