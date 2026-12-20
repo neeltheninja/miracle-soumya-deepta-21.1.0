@@ -19,6 +19,7 @@ from . import (
     clock,
     effects,
     evidence,
+    heal,
     media,
     motion,
     prep,
@@ -27,6 +28,7 @@ from . import (
     review,
     routing,
     stills,
+    turbo,
 )
 from .common import Refuse, dumps, require, save
 
@@ -153,7 +155,7 @@ def parser():
     strings(v, "out-json")
     v = command("probe", clock.probe, "Measure presentation timestamps, color, tracks and propose cuts")
     v.add_argument("input")
-    strings(v, "out-json", "cuts")
+    strings(v, "out-json", "cuts", "cut-ms", "contact-sheet")
     v = command(
         "normalize", normalize, "Bake orientation, square pixels and CFR. Tone mapping is explicit."
     )
@@ -239,7 +241,7 @@ def parser():
     v = command("lock-kf", stills.lock, "Check registration and write a measured, native-size keyframe")
     req(v, "output")
     strings(v, "edited", "parent", "lead", "focus-mask", "need-mask", "recipe")
-    flags(v, "precision")
+    flags(v, "precision", "auto-scope")
     v.add_argument("--frame", type=int)
     strings(
         v,
@@ -272,7 +274,8 @@ def parser():
         "Make an independent editable region or witness track from authored keys",
     )
     req(v, "source", "output")
-    strings(v, "spec", "project-mask", "roi-meta")
+    strings(v, "spec", "project-mask", "roi-meta", "from-target", "protect-mask")
+    numeric(v, margin_px=28, focus_px=10, erode_px=4)
     strings(v, "report", "preview", "hard-frames")
     flags(v, "binary")
     strings(v, "scope-mask")
@@ -310,6 +313,7 @@ def parser():
             "localize",
             "no-grade",
             "allow-resize",
+            "no-harmonize",
         )
         v.add_argument("--caption-band", type=caption_band, default=(0.62, 1.0))
         numeric(
@@ -378,12 +382,21 @@ def parser():
         opacity=1.0,
     )
     v.add_argument("--reference-l", type=float)
+    v = command(
+        "heal-frames",
+        heal.heal_frames,
+        "Zero-credit motion-compensated temporal spike & tint-bleed repair inside approved scope",
+    )
+    render_args(v)
+    req(v, "candidate", "frames")
+    v.add_argument("--mode", choices=("chroma", "full"), default="chroma")
+    numeric(v, strength=1.0)
     v = command("splice", assembly.splice, "Build a new version or replace selected shot IDs")
     req(v, "source", "meta", "output")
     strings(v, "manifest", "save-manifest", "report")
     v.add_argument("--shot-audits", nargs="+")
     v.add_argument("--edits", nargs="+")
-    flags(v, "archival", "force-render", "convert")
+    flags(v, "archival", "force-render", "convert", "diagnostic", "allow-mixed-engines")
     numeric(v, crf=14)
     sound(v)
     v = command(
@@ -409,9 +422,91 @@ def parser():
     v.add_argument("--label", default="Shot comparison")
     v.add_argument("--id", default="shot-1")
     v.add_argument("--revision", default="v1")
+    strings(v, "variant", "pair", "master-audit")
     v = command("catalog", review.catalog, "Bind portable review descriptions to hosted proxy URLs")
     req(v, "clips", "urls", "output")
     v.add_argument("--heading", default="Shot review")
+    v = command(
+        "intake",
+        turbo.intake,
+        "One-command ingest: probe, optional SDR normalize, canonical cut sheet, scouts grid & Gate 1 CSV",
+    )
+    req(v, "input")
+    strings(v, "cuts", "cut-ms")
+    v.add_argument("--normalize", choices=("auto", "keep-10bit", "tone-map", "none"), default="auto")
+    v.add_argument("--out-dir", default="intake")
+    sound(v)
+
+    v = command(
+        "prep-batch",
+        turbo.prep_batch,
+        "One-command batch prep: isolate refs, auto-roi, aligned masks & projected anchor masks",
+    )
+    req(v, "source", "meta", "shots")
+    v.add_argument("--mode", choices=("full-frame", "window"), default="full-frame")
+    v.add_argument("--masks", nargs="+")
+    v.add_argument("--protects", nargs="+")
+    v.add_argument("--effects", nargs="+")
+    v.add_argument("--refs", nargs="+")
+    strings(v, "force-ar", "pack-fps")
+    flags(v, "follow", "require-ltx", "native")
+    numeric(
+        v, n_anchors=4, max_short=720, margin=112, pad_min_s=0.0, margin_px=28, focus_px=10, erode_px=4
+    )
+    v.add_argument("--out-dir", default="prep")
+
+    v = command(
+        "dual-finish",
+        turbo.dual_finish,
+        "Render BOTH Normal AND Pixel-Locked outputs from one candidate + auto 0-credit heal + paired Artifact review",
+    )
+    render_args(v)
+    req(v, "candidate")
+    strings(v, "roi-meta", "witness-mask", "focus-mask", "candidate-record")
+    v.add_argument("--mode", choices=("direct", "window"), default="direct")
+    v.add_argument("--timing", choices=("auto", "exact", "uniform", "content"), default="auto")
+    flags(
+        v,
+        "no-grade",
+        "match-grade",
+        "preserve-text",
+        "mirror-reach",
+        "full-frame-cand",
+        "retinex-detail",
+        "allow-resize",
+        "no-harmonize",
+        "no-auto-heal",
+    )
+    v.add_argument("--caption-band", type=caption_band, default=(0.62, 0.96))
+    numeric(
+        v,
+        feather=56,
+        push=18,
+        reach=32,
+        taper=20,
+        scope_taper=0,
+        seam_limit=18.0,
+        minimum=28,
+        trim_pad=0.0,
+        anchor_mix=0.0,
+    )
+    v.add_argument("--change-threshold", type=float)
+    v.add_argument("--id", default="shot-1")
+    v.add_argument("--label", default="Shot 1")
+    v.add_argument("--revision", default="v1")
+
+    v = command(
+        "assemble-both",
+        turbo.assemble_both,
+        "Splice BOTH Normal AND Pixel-Locked full cuts (with diagnostic fallback) + paired Artifact catalog inputs",
+    )
+    req(v, "source", "meta", "shots-json")
+    v.add_argument("--revision", default="v1")
+    v.add_argument("--label", default="Full Cut")
+    v.add_argument("--out-dir", default="final")
+    flags(v, "allow-mixed-engines")
+    sound(v)
+
     v = command("batch", batch_command, "Run a local recipe, stopping at the first rejected stage")
     req(v, "recipe", "report")
     flags(v, "check-only")
@@ -465,6 +560,11 @@ def batch_command(a):
                 "finish",
                 "smart-seam",
                 "local-fx",
+                "heal-frames",
+                "intake",
+                "prep-batch",
+                "dual-finish",
+                "assemble-both",
                 "splice",
                 "mux-stems",
                 "review",

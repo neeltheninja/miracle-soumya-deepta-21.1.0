@@ -177,7 +177,14 @@ def audit(
                 ).any()
             ):
                 flag("WITNESS_OUTSIDE_SCOPE", i)
-            if region.any():
+            if (
+                region.sum() < 16
+                and (witness > 0.1).any()
+                and guard is not None
+                and ((witness > 0.1) & (guard >= 0.98)).any()
+            ):
+                row[key + "_occluded"] = True
+            elif region.any():
                 if exact:
                     report = island_check(region, delta, min_change)
                     row[key + "_clusters"] = report
@@ -201,8 +208,9 @@ def audit(
             signal = cv.resize((B - A) * 255, size, interpolation=cv.INTER_AREA)
             current_a = cv.resize(A * 255, size, interpolation=cv.INTER_AREA)
             current_b = current_a + signal
+            small_fixed = cv.resize(fixed.astype("uint8"), size, interpolation=cv.INTER_NEAREST) > 0
             if prev is not None:
-                pa, pb, res, prev_a, prev_b = prev
+                pa, pb, res, prev_a, prev_b, prev_fixed = prev
                 motion = float(cv.absdiff(ga, pa).mean())
                 new_motion = float(cv.absdiff(gb, pb).mean())
                 if motion > 2.0 and new_motion < 0.12:
@@ -212,16 +220,32 @@ def audit(
                 elif min(ga.shape) > 12:
                     rev, confidence = flow(pa, ga)
                     past = remap(res, rev, black=True)
-                    active = (confidence > 0.75) & (
-                        np.maximum(np.abs(signal).max(axis=2), np.abs(past).max(axis=2)) > 3
+                    warped_fixed = remap(prev_fixed.astype("f"), rev, black=True) > 0.2
+                    occ_edge = (
+                        cv.dilate(
+                            (small_fixed ^ prev_fixed | (small_fixed ^ warped_fixed)).astype("uint8"),
+                            np.ones((7, 7), "uint8"),
+                        )
+                        > 0
                     )
+                    gx_f = cv.Sobel(rev[..., 0], cv.CV_32F, 1, 0)
+                    gy_f = cv.Sobel(rev[..., 1], cv.CV_32F, 0, 1)
+                    smooth_flow = np.hypot(gx_f, gy_f) < 1.8
+                    photo_ok = cv.absdiff(ga, remap(pa, rev, black=True)) < 16
+                    active = (
+                        (confidence > 0.80)
+                        & (~occ_edge)
+                        & smooth_flow
+                        & photo_ok
+                        & (np.maximum(np.abs(signal).max(axis=2), np.abs(past).max(axis=2)) > 3)
+                    )
+                    if occ_edge.any():
+                        row["occlusion_transition_px"] = int(occ_edge.sum())
                     if active.sum() >= 10:
                         val = float(np.percentile(np.abs(signal - past).max(axis=2)[active], 90))
                         max_flicker = max(max_flicker, val)
                         row["motion_compensated_p90"] = round(val, 3)
                         if val > 34:
-                            # A source hue transition can invert the sign of a residual. Keep the
-                            # flag and quantify motion-relative source vs output innovation separately.
                             sa = np.abs(current_a - remap(prev_a, rev, black=True)).max(axis=2)[active]
                             sb = np.abs(current_b - remap(prev_b, rev, black=True)).max(axis=2)[active]
                             row["temporal_challenge"] = {
@@ -233,7 +257,7 @@ def audit(
                                 ]
                             }
                             flag("INSPECT_TEMPORAL_SPIKE", i)
-            prev = (ga, gb, signal, current_a, current_b)
+            prev = (ga, gb, signal, current_a, current_b, small_fixed)
         if i in moments:
             tile = _pair_view(u8(A), u8(B), i, out)
             if len(thumbs) < 12:

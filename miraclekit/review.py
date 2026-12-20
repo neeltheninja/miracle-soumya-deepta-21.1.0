@@ -128,6 +128,31 @@ def build(a):
     )
     row["points"] = ids(a.hard_frames, row["frames"])
     row["segments"] = []
+    variant = getattr(a, "variant", None) or ""
+    pair = getattr(a, "pair", None) or ""
+    if variant:
+        require(
+            variant in ("normal", "pixel_locked", "code_only", "diagnostic"), "Invalid review variant"
+        )
+        row["variant"] = variant
+    if pair:
+        row["pair"] = _key(pair, "pair key")
+    metrics = []
+    master_audit_p = getattr(a, "master_audit", None)
+    if master_audit_p and Path(master_audit_p).is_file():
+        mj = load(master_audit_p)
+        if mj.get("protected_worst") == 0 and mj.get("exact_decoder_rgb_max_255") == 0:
+            metrics.append("Master: 0/255 exact")
+        if mj.get("exact_audio_match") is True:
+            metrics.append("Audio: Exact SHA-256")
+        cm = mj.get("render", {}).get("candidate_model")
+        if cm:
+            metrics.append(f"Engine: {cm}")
+        hs = mj.get("render", {}).get("healed_spans")
+        if hs:
+            metrics.append(f"Healed: {len(hs)} span")
+    if metrics:
+        row["metrics"] = metrics
     if a.meta:
         m = load(a.meta)
         require(m["sha256"] == row["source_sha256"], "Use the approved cut map for this file")
@@ -275,6 +300,14 @@ def _record(path, key, binding):
     require(isinstance(alerts, dict) and isinstance(warnings, list), "Bad QC flags")
     row["issues"] = {_key(k, "issue code"): True for k in alerts}
     row["warnings"] = [_key(x, "warning code") for x in warnings]
+    if raw.get("variant"):
+        require(raw["variant"] in ("normal", "pixel_locked", "code_only", "diagnostic"), "Bad variant")
+        row["variant"] = raw["variant"]
+    if raw.get("pair"):
+        row["pair"] = _key(raw["pair"], "pair key")
+    if raw.get("metrics"):
+        require(isinstance(raw["metrics"], list) and len(raw["metrics"]) <= 8, "Bad metrics list")
+        row["metrics"] = [_text(str(x), "metric", 64) for x in raw["metrics"]]
     return row
 
 

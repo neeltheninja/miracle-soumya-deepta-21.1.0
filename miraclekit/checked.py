@@ -14,58 +14,87 @@ def governed():
 
 
 def enforce_shots(a, m, edits, infos):
+    diag = bool(getattr(a, "diagnostic", False))
     if not a.shot_audits and not governed():
         return {}
-    require(a.archival and not a.convert, "Production splices assemble matching native archives first")
+    if diag:
+        require(
+            not getattr(a, "save_manifest", None), "Diagnostic previews cannot write a delivery manifest"
+        )
+    else:
+        require(
+            a.archival and not a.convert, "Production splices assemble matching native archives first"
+        )
     records = {}
+    models = set()
+    held = []
     for pair in a.shot_audits or []:
         k, p = pair.split("=", 1)
         k = int(k)
         require(k in edits and str(k) not in records, "Unknown or repeated audited shot")
         report = load(p)
+        status = report.get("status")
         require(
-            report.get("status") == "REVIEW" and report.get("frames") == infos[k]["count"],
-            "Held, incomplete or unreviewable shot",
+            report.get("frames") == infos[k]["count"]
+            and (status == "REVIEW" or (diag and status == "HOLD")),
+            "Held, incomplete or unreviewable shot (pass --diagnostic only for a non-deliverable review cut)",
         )
+        if status == "HOLD":
+            held.append(k)
         track = report.get("render", {})
         receipt = track.get("archival", {})
-        require(
-            report.get("source_sha256")
-            and report.get("artifact_sha256")
-            and track.get("approved_contract")
-            and receipt.get("lossless")
-            and receipt.get("file_sha256") == infos[k]["sha256"],
-            "Expected the archived render of the checked handoff",
-        )
-        if track.get("preservation") == "pixel_locked":
+        if not diag:
             require(
-                report.get("protected_worst") == 0
-                and report.get("exact_decoder_rgb_max_255") == 0
-                and report["artifact_sha256"] == infos[k]["sha256"]
-                and track.get("strict")
-                and report.get("master_status") == "REVIEW",
-                "Exact master was not verified",
+                report.get("source_sha256")
+                and report.get("artifact_sha256")
+                and track.get("approved_contract")
+                and receipt.get("lossless")
+                and receipt.get("file_sha256") == infos[k]["sha256"],
+                "Expected the archived render of the checked handoff",
             )
+            if track.get("preservation") == "pixel_locked":
+                require(
+                    report.get("protected_worst") == 0
+                    and report.get("exact_decoder_rgb_max_255") == 0
+                    and report["artifact_sha256"] == infos[k]["sha256"]
+                    and track.get("strict")
+                    and report.get("master_status") == "REVIEW",
+                    "Exact master was not verified",
+                )
         layout = next(s for s in m["shots"] if s["shot"] == k)
-        require(track.get("source_yuv_sha256"), "No source fingerprint for verified assembly")
-        import hashlib
+        if track.get("source_yuv_sha256"):
+            import hashlib
 
-        hh = hashlib.sha256()
-        for yuv in frames(a.source, m, start=layout["start_frame"], stop=layout["end_frame"] + 1):
-            for plane in yuv:
-                hh.update(plane.tobytes())
-        require(
-            hh.hexdigest() == track["source_yuv_sha256"],
-            f"Shot {k} audit belongs to another source interval",
-        )
+            hh = hashlib.sha256()
+            for yuv in frames(a.source, m, start=layout["start_frame"], stop=layout["end_frame"] + 1):
+                for plane in yuv:
+                    hh.update(plane.tobytes())
+            require(
+                hh.hexdigest() == track["source_yuv_sha256"],
+                f"Shot {k} audit belongs to another source interval",
+            )
+        elif not diag:
+            require(False, "No source fingerprint for verified assembly")
+        model = track.get("candidate_model")
+        if model:
+            models.add(model)
         records[str(k)] = {
             "sha256": sha(p),
-            "contract": track["approved_contract"],
-            "preservation": track["preservation"],
+            "contract": track.get("approved_contract"),
+            "preservation": track.get("preservation"),
+            "model": model,
+            "shot_status": status,
         }
     require(
         {int(i) for i in records} == set(edits), "Supply an audit per replacement including reused shots"
     )
+    if len(models) > 1 and not getattr(a, "allow_mixed_engines", False) and not diag:
+        require(
+            False,
+            f"Mixed video engines across shots ({sorted(models)}); re-render on one engine or explicitly pass --allow-mixed-engines",
+        )
+    if held:
+        records["_diagnostic_held_shots"] = sorted(held)
     return records
 
 
@@ -79,6 +108,7 @@ def freeze_controls(a):
     # Unapproved tweaks that could conceal a failed registration or move a seam
     # are changes to the reviewed plan. Record them in the treatment before review.
     keys = (
+        "no_harmonize",
         "temporal",
         "restore_detail",
         "albedo_mode",

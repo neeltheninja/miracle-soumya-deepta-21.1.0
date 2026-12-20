@@ -2,7 +2,7 @@
 
 Generated from the installed parser. Run from a job directory. Artifacts live outside the release. See FIELD_GUIDE.md for input contracts.
 
-[doctor](#doctor) · [selftest](#selftest) · [probe](#probe) · [normalize](#normalize) · [plan](#plan) · [auto-roi](#auto-roi) · [last-frame](#last-frame) · [cut-windows](#cut-windows) · [stitch-windows](#stitch-windows) · [sketch](#sketch) · [isolate](#isolate) · [lock-kf](#lock-kf) · [fuse-keyframes](#fuse-keyframes) · [regions](#regions) · [track](#track) · [finish](#finish) · [smart-seam](#smart-seam) · [local-fx](#local-fx) · [splice](#splice) · [mux-stems](#mux-stems) · [audit](#audit) · [review](#review) · [catalog](#catalog) · [batch](#batch) · [sheet](#sheet) · [retakes](#retakes)
+[doctor](#doctor) · [selftest](#selftest) · [probe](#probe) · [normalize](#normalize) · [plan](#plan) · [auto-roi](#auto-roi) · [last-frame](#last-frame) · [cut-windows](#cut-windows) · [stitch-windows](#stitch-windows) · [sketch](#sketch) · [isolate](#isolate) · [lock-kf](#lock-kf) · [fuse-keyframes](#fuse-keyframes) · [regions](#regions) · [track](#track) · [finish](#finish) · [smart-seam](#smart-seam) · [local-fx](#local-fx) · [heal-frames](#heal-frames) · [splice](#splice) · [mux-stems](#mux-stems) · [audit](#audit) · [review](#review) · [catalog](#catalog) · [intake](#intake) · [prep-batch](#prep-batch) · [dual-finish](#dual-finish) · [assemble-both](#assemble-both) · [batch](#batch) · [sheet](#sheet) · [retakes](#retakes)
 
 ## doctor
 
@@ -32,7 +32,9 @@ options:
 ## probe
 
 ```text
-usage: miracle probe [-h] [--out-json OUT_JSON] [--cuts CUTS] input
+usage: miracle probe [-h] [--out-json OUT_JSON] [--cuts CUTS]
+                     [--cut-ms CUT_MS] [--contact-sheet CONTACT_SHEET]
+                     input
 
 Measure presentation timestamps, color, tracks and propose cuts
 
@@ -40,9 +42,11 @@ positional arguments:
   input
 
 options:
-  -h, --help           show this help message and exit
+  -h, --help            show this help message and exit
   --out-json OUT_JSON
   --cuts CUTS
+  --cut-ms CUT_MS
+  --contact-sheet CONTACT_SHEET
 ```
 
 ## normalize
@@ -288,8 +292,8 @@ Defaults: `--alpha-thresh 2`, `--t 22.0`, `--mode auto`
 usage: miracle lock-kf [-h] --output OUTPUT [--edited EDITED]
                        [--parent PARENT] [--lead LEAD]
                        [--focus-mask FOCUS_MASK] [--need-mask NEED_MASK]
-                       [--recipe RECIPE] [--precision] [--frame FRAME]
-                       [--base BASE] [--original ORIGINAL]
+                       [--recipe RECIPE] [--precision] [--auto-scope]
+                       [--frame FRAME] [--base BASE] [--original ORIGINAL]
                        [--prev-mask PREV_MASK]
                        [--occluder-matte OCCLUDER_MATTE]
                        [--edit-mask EDIT_MASK] [--effect-mask EFFECT_MASK]
@@ -311,6 +315,7 @@ options:
   --need-mask NEED_MASK
   --recipe RECIPE
   --precision
+  --auto-scope
   --frame FRAME
   --base BASE
   --original ORIGINAL
@@ -357,6 +362,9 @@ options:
 ```text
 usage: miracle regions [-h] --source SOURCE --output OUTPUT [--spec SPEC]
                        [--project-mask PROJECT_MASK] [--roi-meta ROI_META]
+                       [--from-target FROM_TARGET]
+                       [--protect-mask PROTECT_MASK] [--margin-px MARGIN_PX]
+                       [--focus-px FOCUS_PX] [--erode-px ERODE_PX]
                        [--report REPORT] [--preview PREVIEW]
                        [--hard-frames HARD_FRAMES] [--binary]
                        [--scope-mask SCOPE_MASK] [--snap-radius SNAP_RADIUS]
@@ -372,6 +380,11 @@ options:
   --spec SPEC
   --project-mask PROJECT_MASK
   --roi-meta ROI_META
+  --from-target FROM_TARGET
+  --protect-mask PROTECT_MASK
+  --margin-px MARGIN_PX
+  --focus-px FOCUS_PX
+  --erode-px ERODE_PX
   --report REPORT
   --preview PREVIEW
   --hard-frames HARD_FRAMES
@@ -382,7 +395,7 @@ options:
   --edge-width EDGE_WIDTH
 ```
 
-Defaults: `--edge-width 1.35`
+Defaults: `--margin-px 28`, `--focus-px 10`, `--erode-px 4`, `--edge-width 1.35`
 
 ## track
 
@@ -430,7 +443,8 @@ usage: miracle finish [-h] --source SOURCE --out-dir OUT_DIR
                       [--match-grade] [--retinex-detail] [--mirror-reach]
                       [--full-frame-cand] [--preserve-text] [--no-ecc]
                       [--candidate-as-source] [--localize] [--no-grade]
-                      [--allow-resize] [--caption-band CAPTION_BAND]
+                      [--allow-resize] [--no-harmonize]
+                      [--caption-band CAPTION_BAND]
                       [--scope-taper SCOPE_TAPER] [--trim-pad TRIM_PAD]
                       [--minimum MINIMUM] [--split-min-frac SPLIT_MIN_FRAC]
                       [--feather FEATHER] [--push PUSH] [--reach REACH]
@@ -485,6 +499,7 @@ options:
   --localize
   --no-grade
   --allow-resize
+  --no-harmonize
   --caption-band CAPTION_BAND
   --scope-taper SCOPE_TAPER
   --trim-pad TRIM_PAD
@@ -525,7 +540,8 @@ usage: miracle smart-seam [-h] --source SOURCE --out-dir OUT_DIR
                           [--retinex-detail] [--mirror-reach]
                           [--full-frame-cand] [--preserve-text] [--no-ecc]
                           [--candidate-as-source] [--localize] [--no-grade]
-                          [--allow-resize] [--caption-band CAPTION_BAND]
+                          [--allow-resize] [--no-harmonize]
+                          [--caption-band CAPTION_BAND]
                           [--scope-taper SCOPE_TAPER] [--trim-pad TRIM_PAD]
                           [--minimum MINIMUM]
                           [--split-min-frac SPLIT_MIN_FRAC]
@@ -581,6 +597,7 @@ options:
   --localize
   --no-grade
   --allow-resize
+  --no-harmonize
   --caption-band CAPTION_BAND
   --scope-taper SCOPE_TAPER
   --trim-pad TRIM_PAD
@@ -693,6 +710,57 @@ options:
 
 Defaults: `--audio copy`, `--crf 14`, `--temporal 0.4`, `--restore-detail 0.5`, `--max-drift 12.0`, `--min-change 3.0`, `--decontam 0.45`, `--roughness 2.0`, `--strength 0.4`, `--opacity 1.0`
 
+## heal-frames
+
+```text
+usage: miracle heal-frames [-h] --source SOURCE --out-dir OUT_DIR
+                           [--audio {copy,none,aac}] [--scope-mask SCOPE_MASK]
+                           [--need-mask NEED_MASK] [--effect-mask EFFECT_MASK]
+                           [--protect-mask PROTECT_MASK]
+                           [--hard-frames HARD_FRAMES] [--ticket TICKET]
+                           [--quick] [--archival] [--keep-10bit] [--strict]
+                           [--compare] [--overwrite] [--albedo-mode]
+                           [--crf CRF] [--temporal TEMPORAL]
+                           [--restore-detail RESTORE_DETAIL]
+                           [--max-drift MAX_DRIFT] [--min-change MIN_CHANGE]
+                           --candidate CANDIDATE --frames FRAMES
+                           [--mode {chroma,full}] [--strength STRENGTH]
+
+Zero-credit motion-compensated temporal spike & tint-bleed repair inside
+approved scope
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --out-dir OUT_DIR
+  --audio {copy,none,aac}
+                        copy all tracks; never silently transcode
+  --scope-mask SCOPE_MASK
+  --need-mask NEED_MASK
+  --effect-mask EFFECT_MASK
+  --protect-mask PROTECT_MASK
+  --hard-frames HARD_FRAMES
+  --ticket TICKET
+  --quick
+  --archival
+  --keep-10bit
+  --strict
+  --compare
+  --overwrite
+  --albedo-mode
+  --crf CRF
+  --temporal TEMPORAL
+  --restore-detail RESTORE_DETAIL
+  --max-drift MAX_DRIFT
+  --min-change MIN_CHANGE
+  --candidate CANDIDATE
+  --frames FRAMES
+  --mode {chroma,full}
+  --strength STRENGTH
+```
+
+Defaults: `--audio copy`, `--crf 14`, `--temporal 0.4`, `--restore-detail 0.5`, `--max-drift 12.0`, `--min-change 3.0`, `--mode chroma`, `--strength 1.0`
+
 ## splice
 
 ```text
@@ -701,7 +769,8 @@ usage: miracle splice [-h] --source SOURCE --meta META --output OUTPUT
                       [--report REPORT]
                       [--shot-audits SHOT_AUDITS [SHOT_AUDITS ...]]
                       [--edits EDITS [EDITS ...]] [--archival]
-                      [--force-render] [--convert] [--crf CRF]
+                      [--force-render] [--convert] [--diagnostic]
+                      [--allow-mixed-engines] [--crf CRF]
                       [--audio {copy,none,aac}]
 
 Build a new version or replace selected shot IDs
@@ -719,6 +788,8 @@ options:
   --archival
   --force-render
   --convert
+  --diagnostic
+  --allow-mixed-engines
   --crf CRF
   --audio {copy,none,aac}
                         copy all tracks; never silently transcode
@@ -791,7 +862,8 @@ Defaults: `--audio copy`, `--max-drift 12.0`, `--min-change 3.0`
 usage: miracle review [-h] --source SOURCE --candidate CANDIDATE --out-dir
                       OUT_DIR [--side SIDE] [--hard-frames HARD_FRAMES]
                       [--audit AUDIT] [--meta META] [--webm] [--label LABEL]
-                      [--id ID] [--revision REVISION]
+                      [--id ID] [--revision REVISION] [--variant VARIANT]
+                      [--pair PAIR] [--master-audit MASTER_AUDIT]
 
 Prepare a single-clock proxy for Manto Artifacts
 
@@ -808,6 +880,9 @@ options:
   --label LABEL
   --id ID
   --revision REVISION
+  --variant VARIANT
+  --pair PAIR
+  --master-audit MASTER_AUDIT
 ```
 
 Defaults: `--side 960`, `--label Shot comparison`, `--id shot-1`, `--revision v1`
@@ -829,6 +904,193 @@ options:
 ```
 
 Defaults: `--heading Shot review`
+
+## intake
+
+```text
+usage: miracle intake [-h] --input INPUT [--cuts CUTS] [--cut-ms CUT_MS]
+                      [--normalize {auto,keep-10bit,tone-map,none}]
+                      [--out-dir OUT_DIR] [--audio {copy,none,aac}]
+
+One-command ingest: probe, optional SDR normalize, canonical cut sheet, scouts
+grid & Gate 1 CSV
+
+options:
+  -h, --help            show this help message and exit
+  --input INPUT
+  --cuts CUTS
+  --cut-ms CUT_MS
+  --normalize {auto,keep-10bit,tone-map,none}
+  --out-dir OUT_DIR
+  --audio {copy,none,aac}
+                        copy all tracks; never silently transcode
+```
+
+Defaults: `--normalize auto`, `--out-dir intake`, `--audio copy`
+
+## prep-batch
+
+```text
+usage: miracle prep-batch [-h] --source SOURCE --meta META --shots SHOTS
+                          [--mode {full-frame,window}]
+                          [--masks MASKS [MASKS ...]]
+                          [--protects PROTECTS [PROTECTS ...]]
+                          [--effects EFFECTS [EFFECTS ...]]
+                          [--refs REFS [REFS ...]] [--force-ar FORCE_AR]
+                          [--pack-fps PACK_FPS] [--follow] [--require-ltx]
+                          [--native] [--n-anchors N_ANCHORS]
+                          [--max-short MAX_SHORT] [--margin MARGIN]
+                          [--pad-min-s PAD_MIN_S] [--margin-px MARGIN_PX]
+                          [--focus-px FOCUS_PX] [--erode-px ERODE_PX]
+                          [--out-dir OUT_DIR]
+
+One-command batch prep: isolate refs, auto-roi, aligned masks & projected
+anchor masks
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --meta META
+  --shots SHOTS
+  --mode {full-frame,window}
+  --masks MASKS [MASKS ...]
+  --protects PROTECTS [PROTECTS ...]
+  --effects EFFECTS [EFFECTS ...]
+  --refs REFS [REFS ...]
+  --force-ar FORCE_AR
+  --pack-fps PACK_FPS
+  --follow
+  --require-ltx
+  --native
+  --n-anchors N_ANCHORS
+  --max-short MAX_SHORT
+  --margin MARGIN
+  --pad-min-s PAD_MIN_S
+  --margin-px MARGIN_PX
+  --focus-px FOCUS_PX
+  --erode-px ERODE_PX
+  --out-dir OUT_DIR
+```
+
+Defaults: `--mode full-frame`, `--n-anchors 4`, `--max-short 720`, `--margin 112`, `--margin-px 28`, `--focus-px 10`, `--erode-px 4`, `--out-dir prep`
+
+## dual-finish
+
+```text
+usage: miracle dual-finish [-h] --source SOURCE --out-dir OUT_DIR
+                           [--audio {copy,none,aac}] [--scope-mask SCOPE_MASK]
+                           [--need-mask NEED_MASK] [--effect-mask EFFECT_MASK]
+                           [--protect-mask PROTECT_MASK]
+                           [--hard-frames HARD_FRAMES] [--ticket TICKET]
+                           [--quick] [--archival] [--keep-10bit] [--strict]
+                           [--compare] [--overwrite] [--albedo-mode]
+                           [--crf CRF] [--temporal TEMPORAL]
+                           [--restore-detail RESTORE_DETAIL]
+                           [--max-drift MAX_DRIFT] [--min-change MIN_CHANGE]
+                           --candidate CANDIDATE [--roi-meta ROI_META]
+                           [--witness-mask WITNESS_MASK]
+                           [--focus-mask FOCUS_MASK]
+                           [--candidate-record CANDIDATE_RECORD]
+                           [--mode {direct,window}]
+                           [--timing {auto,exact,uniform,content}]
+                           [--no-grade] [--match-grade] [--preserve-text]
+                           [--mirror-reach] [--full-frame-cand]
+                           [--retinex-detail] [--allow-resize]
+                           [--no-harmonize] [--no-auto-heal]
+                           [--caption-band CAPTION_BAND] [--feather FEATHER]
+                           [--push PUSH] [--reach REACH] [--taper TAPER]
+                           [--scope-taper SCOPE_TAPER]
+                           [--seam-limit SEAM_LIMIT] [--minimum MINIMUM]
+                           [--trim-pad TRIM_PAD] [--anchor-mix ANCHOR_MIX]
+                           [--change-threshold CHANGE_THRESHOLD] [--id ID]
+                           [--label LABEL] [--revision REVISION]
+
+Render BOTH Normal AND Pixel-Locked outputs from one candidate + auto 0-credit
+heal + paired Artifact review
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --out-dir OUT_DIR
+  --audio {copy,none,aac}
+                        copy all tracks; never silently transcode
+  --scope-mask SCOPE_MASK
+  --need-mask NEED_MASK
+  --effect-mask EFFECT_MASK
+  --protect-mask PROTECT_MASK
+  --hard-frames HARD_FRAMES
+  --ticket TICKET
+  --quick
+  --archival
+  --keep-10bit
+  --strict
+  --compare
+  --overwrite
+  --albedo-mode
+  --crf CRF
+  --temporal TEMPORAL
+  --restore-detail RESTORE_DETAIL
+  --max-drift MAX_DRIFT
+  --min-change MIN_CHANGE
+  --candidate CANDIDATE
+  --roi-meta ROI_META
+  --witness-mask WITNESS_MASK
+  --focus-mask FOCUS_MASK
+  --candidate-record CANDIDATE_RECORD
+  --mode {direct,window}
+  --timing {auto,exact,uniform,content}
+  --no-grade
+  --match-grade
+  --preserve-text
+  --mirror-reach
+  --full-frame-cand
+  --retinex-detail
+  --allow-resize
+  --no-harmonize
+  --no-auto-heal
+  --caption-band CAPTION_BAND
+  --feather FEATHER
+  --push PUSH
+  --reach REACH
+  --taper TAPER
+  --scope-taper SCOPE_TAPER
+  --seam-limit SEAM_LIMIT
+  --minimum MINIMUM
+  --trim-pad TRIM_PAD
+  --anchor-mix ANCHOR_MIX
+  --change-threshold CHANGE_THRESHOLD
+  --id ID
+  --label LABEL
+  --revision REVISION
+```
+
+Defaults: `--audio copy`, `--crf 14`, `--temporal 0.4`, `--restore-detail 0.5`, `--max-drift 12.0`, `--min-change 3.0`, `--mode direct`, `--timing auto`, `--caption-band (0.62, 0.96)`, `--feather 56`, `--push 18`, `--reach 32`, `--taper 20`, `--seam-limit 18.0`, `--minimum 28`, `--id shot-1`, `--label Shot 1`, `--revision v1`
+
+## assemble-both
+
+```text
+usage: miracle assemble-both [-h] --source SOURCE --meta META --shots-json
+                             SHOTS_JSON [--revision REVISION] [--label LABEL]
+                             [--out-dir OUT_DIR] [--allow-mixed-engines]
+                             [--audio {copy,none,aac}]
+
+Splice BOTH Normal AND Pixel-Locked full cuts (with diagnostic fallback) +
+paired Artifact catalog inputs
+
+options:
+  -h, --help            show this help message and exit
+  --source SOURCE
+  --meta META
+  --shots-json SHOTS_JSON
+  --revision REVISION
+  --label LABEL
+  --out-dir OUT_DIR
+  --allow-mixed-engines
+  --audio {copy,none,aac}
+                        copy all tracks; never silently transcode
+```
+
+Defaults: `--revision v1`, `--label Full Cut`, `--out-dir final`, `--audio copy`
 
 ## batch
 

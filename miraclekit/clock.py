@@ -15,21 +15,42 @@ def probe(a):
     m = inspect_media(a.input, hash_file=True)
     n = m["count"]
     src = a.input
-    if a.cuts is not None:
+    times_rel = [
+        (float(v) - float(m["pts_ticks"][0])) * float(Fraction(m["time_base"])) for v in m["pts_ticks"]
+    ]
+    last = None
+    changes = []
+    for frame in thumb_stream(src, m):
+        if last is not None:
+            changes.append(float(cv.absdiff(frame, last).mean()))
+        last = frame
+    luma_cuts = []
+    for i, ch in enumerate(changes):
+        near = changes[max(0, i - 7) : i] + changes[i + 1 : i + 8]
+        if ch > max(15, (np.median(near) if near else 0) * 4 + 4):
+            luma_cuts.append(i + 1)
+
+    cut_ms = getattr(a, "cut_ms", None)
+    require(not (a.cuts is not None and cut_ms is not None), "Specify --cuts OR --cut-ms, not both")
+    if cut_ms is not None:
+        raw_ms = [float(t.strip()) for t in str(cut_ms).split(",") if t.strip()]
+        cuts = []
+        for ms in raw_ms:
+            if ms <= 1.0:
+                continue
+            sec = ms / 1000.0
+            idx = int(np.argmin(np.abs(np.asarray(times_rel) - sec)))
+            if 0 < idx < n:
+                cuts.append(idx)
+        cuts = sorted(set(cuts))
+        origin = "reconciled_from_cut_ms"
+        m["luma_proposed_cuts"] = luma_cuts
+        m["cut_discrepancies"] = sorted(set(cuts) ^ set(luma_cuts))
+    elif a.cuts is not None:
         cuts = [] if a.cuts in ("none", "") else ids(a.cuts, n)
         origin = "specified"
     else:
-        last = None
-        changes = []
-        for frame in thumb_stream(src, m):
-            if last is not None:
-                changes.append(float(cv.absdiff(frame, last).mean()))
-            last = frame
-        cuts = []
-        for i, change in enumerate(changes):
-            near = changes[max(0, i - 7) : i] + changes[i + 1 : i + 8]
-            if change > max(15, (np.median(near) if near else 0) * 4 + 4):
-                cuts.append(i + 1)
+        cuts = luma_cuts
         origin = "proposed: inspect flashes, fast pans, dissolves and fast cuts"
     require(not cuts or cuts[0] > 0, "Frame 0 is implicit")
     m["cuts"] = cuts
@@ -47,6 +68,41 @@ def probe(a):
         )
         for i, (s, e) in enumerate(zip([0] + cuts, cuts + [n]))
     ]
+    sheet = getattr(a, "contact_sheet", None)
+    if sheet and cuts:
+        from PIL import Image, ImageDraw
+
+        from .common import ensure_output, u8
+        from .media import frames as read_frames
+        from .transfer import Color
+
+        ensure_output(sheet, src)
+        cs = Color.of(m)
+        wanted = set()
+        for c in cuts:
+            wanted.add(max(0, c - 1))
+            wanted.add(min(n - 1, c))
+        grab = {}
+        for i, q in enumerate(read_frames(src, m, stop=max(wanted) + 1)):
+            if i in wanted:
+                rgb = u8(cs.rgb(q))
+                tw = min(384, rgb.shape[1])
+                th = max(16, round(tw * rgb.shape[0] / rgb.shape[1]))
+                grab[i] = cv.resize(rgb, (tw, th), interpolation=cv.INTER_AREA)
+        rows = []
+        for idx, c in enumerate(cuts, 1):
+            pair = np.hstack((grab[c - 1], grab[c]))
+            bar = Image.new("RGB", (pair.shape[1], pair.shape[0] + 22), "#14181f")
+            bar.paste(Image.fromarray(pair), (0, 22))
+            d = ImageDraw.Draw(bar)
+            d.text(
+                (6, 4),
+                f"Cut {idx}: end s{idx} f{c - 1} -> start s{idx + 1} f{c} ({times_rel[c]:.3f}s)",
+                fill="#f0f4f8",
+            )
+            rows.append(np.asarray(bar))
+        Image.fromarray(np.vstack(rows)).save(sheet, quality=94)
+        m["contact_sheet"] = str(sheet)
     save(a.out_json, m)
     return {k: v for k, v in m.items() if k not in ("video", "streams", "pts_ticks", "keyframes")}
 

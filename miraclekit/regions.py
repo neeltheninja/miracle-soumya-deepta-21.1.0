@@ -127,7 +127,96 @@ def projection(a):
     )
 
 
+def derive_from_target(a):
+    from pathlib import Path
+
+    from .fields import field
+    from .integrity import check_scope, native_file
+
+    m = ready(inspect_media(a.source, hash_file=True))
+    n, w, h = m["count"], m["width"], m["height"]
+    native_file(a.from_target, m, "target")
+    if a.protect_mask:
+        native_file(a.protect_mask, m, "protect")
+    require(
+        4 <= a.margin_px <= 256 and 0 <= a.focus_px <= a.margin_px and 0 <= a.erode_px <= 64,
+        "Invalid margin/erode",
+    )
+    k_scope = cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * a.margin_px + 1, 2 * a.margin_px + 1))
+    k_focus = (
+        cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * a.focus_px + 1, 2 * a.focus_px + 1))
+        if a.focus_px
+        else None
+    )
+    k_need = (
+        cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * a.erode_px + 1, 2 * a.erode_px + 1))
+        if a.erode_px
+        else None
+    )
+
+    out_dir = Path(a.output)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    scope_p = ensure_output(out_dir / "scope.npy", a.source, a.from_target, a.protect_mask)
+    need_p = ensure_output(out_dir / "need.npy", a.source, a.from_target, a.protect_mask)
+    focus_p = ensure_output(out_dir / "focus.npy", a.source, a.from_target, a.protect_mask)
+
+    with atomic(scope_p) as ts, atomic(need_p) as tn, atomic(focus_p) as tf:
+        sm = np.lib.format.open_memmap(ts, mode="w+", dtype="uint8", shape=(n, h, w))
+        nm = np.lib.format.open_memmap(tn, mode="w+", dtype="uint8", shape=(n, h, w))
+        fm = np.lib.format.open_memmap(tf, mode="w+", dtype="uint8", shape=(n, h, w))
+        visible = []
+        occluded = []
+        for i, (tgt, guard) in enumerate(
+            zip(field(a.from_target, m), field(a.protect_mask, m), strict=True)
+        ):
+            raw = (tgt > 0.1).astype("uint8")
+            sc = cv.dilate(raw, k_scope) if raw.any() else raw
+            if sc.all():
+                sc[[0, -1], :] = 0
+                sc[:, [0, -1]] = 0
+            fc = (cv.dilate(raw, k_focus) if k_focus is not None else raw) & sc
+            nd = (cv.erode(raw, k_need) if k_need is not None else raw) & fc
+            if raw.any() and not nd.any():
+                nd = raw & fc
+            if guard is not None:
+                clear = (guard < 0.98).astype("uint8")
+                nd_vis = nd & clear
+                if nd.any() and nd_vis.sum() < 16:
+                    occluded.append(i)
+                nd = nd_vis
+                fc = fc & clear
+            check_scope(sc.astype("f"))
+            sm[i] = sc * 255
+            nm[i] = nd * 255
+            fm[i] = fc * 255
+            if nd.any():
+                visible.append(i)
+        sm.flush()
+        nm.flush()
+        fm.flush()
+        del sm, nm, fm
+    require(visible, "Derived target had no unoccluded visible frames")
+    return save(
+        a.report,
+        dict(
+            status="REVIEW",
+            source_sha256=m["sha256"],
+            scope=str(scope_p),
+            scope_sha256=sha(scope_p),
+            need=str(need_p),
+            need_sha256=sha(need_p),
+            focus=str(focus_p),
+            focus_sha256=sha(focus_p),
+            visible_spans=spans(visible),
+            occluded_frames=occluded,
+        ),
+    )
+
+
 def regions(a):
+    if getattr(a, "from_target", None):
+        require(not (a.spec or a.project_mask), "Use --from-target alone (no --spec or --project-mask)")
+        return derive_from_target(a)
     if a.project_mask:
         require(not a.snap_radius and not a.scope_mask, "Project separately from edge refinement")
         return projection(a)

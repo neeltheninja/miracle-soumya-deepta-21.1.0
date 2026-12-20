@@ -43,6 +43,7 @@ CAPS = {
     "seedance_2_0": 9,
     "seedance_2_0_fast": 9,
     "seedance_2_0_mini": 9,
+    r.MUSE: 20,
 }
 
 
@@ -166,6 +167,7 @@ def decisions(b, required):
         "generate_audio",
         "reviewed_scope",
         "accept_new_motion",
+        "muse_v2v",
     ):
         if k in b:
             require(type(b[k]) is bool, k + " is a true/false field")
@@ -251,7 +253,10 @@ def check_guides(paths, lead_path, res, b, info, roi, clip):
             "Guide dimensions or byte cap",
         )
         if res.get("finish") == "smart-seam":
-            require(rec["mode"] != "global", "Global guide cannot claim a local lock")
+            require(
+                rec["mode"] != "global" and not rec.get("auto_scope"),
+                "Strict smart-seam requires explicitly scoped precision guides (not global or auto-scope)",
+            )
         if lead:
             require(
                 (sha(p) == sha(lead_path) or rec.get("lead_sha256") == lead["sha256"]),
@@ -331,7 +336,7 @@ def validate_masks(a, m, strict, local, risks):
         ):
             check_scope(scope)
             clear = prot < 0.98 if prot is not None else np.ones_like(scope, bool)
-            if not local and foc is not None and (need > 0.1).any():
+            if not local and foc is not None and ((need > 0.1) & clear).sum() >= 16:
                 require(((foc > 0.01) & clear).any(), f"No focus on visible frame {i}")
             for v in (need, foc, fx):
                 if v is not None:
@@ -695,4 +700,5 @@ def enforce(a, m):
         "approved_contract": obj["decision_sha256"],
         "generation_policy": b["generation"],
         "preservation": b["preservation"],
+        "candidate_model": c.get("model"),
     }

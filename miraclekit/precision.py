@@ -14,15 +14,34 @@ import numpy as np
 from PIL import Image
 
 from .common import aspect_ok, clamp, ensure_output, gray, load, load_rgb, require, save, sha, u8
-from .corridor import boundary_report, corridor
+from .corridor import boundary_report, corridor, guarded_pyramid, harmonize_boundary
 from .fields import matte_image
 from .grade import Stack
 from .integrity import changes, check_scope, island_check, native_file
 from .optics import mix, retinex
 from .registration import collar, footprint, register, structural
-from .seam import distance
+from .seam import detect, distance
 from .surfaces import quad
 from .transfer import SRGB, decode, encode
+
+
+def _write_debug(a, base, other):
+    h, w = base.shape[:2]
+    diff = cv.absdiff(base, other)
+    ys, xs = np.where(diff.max(axis=2) > 2)
+    y, x = (int(np.median(ys)), int(np.median(xs))) if xs.size else (h // 2, w // 2)
+    sl = np.s_[max(0, y - 300) : y + 300, max(0, x - 420) : x + 420]
+    Image.fromarray(np.hstack((base[sl], other[sl]))).save(a.zoom, quality=97)
+    Image.fromarray(np.clip(diff.astype("i") * 8, 0, 255).astype("uint8")).save(
+        a.heatmap, format="PNG", compress_level=3
+    )
+
+
+def _bbox_text(mask):
+    ys, xs = np.where(mask)
+    if not xs.size:
+        return "none"
+    return f"px=[{int(xs.min())},{int(ys.min())},{int(xs.max()) + 1},{int(ys.max()) + 1}] count={int(xs.size)}"
 
 
 def read_guide(path):
@@ -49,7 +68,7 @@ def read_guide(path):
     if j.get("mode") != "global":
         require(
             j.get("outside_max_diff") == 0
-            and j.get("permission_max_diff") == 0
+            and (j.get("auto_scope") or j.get("permission_max_diff") == 0)
             and j.get("cumulative_outside_max_diff") == 0
             and j.get("registration", {}).get("ok")
             and j.get("ssim_aligned", 0) >= 0.65
@@ -212,7 +231,21 @@ def snap(a):
     }
     cfg = load(a.config) if a.config else {}
     require(
-        not set(cfg) - {"inner_quad", "outer_quad", "feather_px", "reach", "change_thr", "shade_match"},
+        not set(cfg)
+        - {
+            "inner_quad",
+            "outer_quad",
+            "feather_px",
+            "reach",
+            "change_thr",
+            "shade_match",
+            "harmonize",
+            "allow_boxes",
+            "protect_boxes",
+            "protect_quads",
+            "min_island_px",
+            "push",
+        },
         "Unknown precision control; use explicit file flags",
     )
     m = dict(
@@ -241,8 +274,20 @@ def snap(a):
     if a.occluder_matte:
         occ, r["occluder_align"] = shield(a.occluder_matte, b)
         hold = occ if hold is None else np.maximum(hold, occ)
+    auto_scope = bool(getattr(a, "auto_scope", False) and scope is None and a.mode != "global")
+    r["auto_scope"] = auto_scope
     if a.mode == "global":
         require(all(t is None for t in (scope, hold, need, focus, fx)), "Global is not a pixel lock")
+    elif auto_scope:
+        require(
+            not a.recipe,
+            "Code-only layers require an explicit mask; do not combine --auto-scope with --recipe",
+        )
+        if hold is not None:
+            require(
+                np.any(hold >= 0.98),
+                "No solid occlusion sample to verify: use partial alpha as layer coverage",
+            )
     else:
         check_scope(scope)
         require(need is not None and need.max() > 0.1, "Declare an independent visible target witness")
@@ -253,11 +298,14 @@ def snap(a):
                 np.any(hold >= 0.98),
                 "No solid occlusion sample to verify: use partial alpha as layer coverage",
             )
-        for witness in (focus, need, fx):
+        for label, witness in (("focus", focus), ("need", need), ("effect", fx)):
             if witness is not None:
-                require(
-                    not ((witness > 0.01) & (scope == 0)).any(), "Witness outside explicit permission"
-                )
+                bad_w = (witness > 0.01) & (scope == 0)
+                if bad_w.any():
+                    require(
+                        False,
+                        f"Witness ({label}) outside explicit permission at {_bbox_text(bad_w)}; expand scope or use M regions --from-target",
+                    )
     if a.recipe:
         require(
             not a.retinex_detail and a.mode != "quad",
@@ -307,6 +355,72 @@ def snap(a):
             r["registration"] = {"ok": True, "method": "global_no_lock"}
             if a.retinex_detail:
                 result = u8(encode(retinex(decode(s, SRGB), decode(raw / 255, SRGB), 0.5), SRGB))
+        elif auto_scope:
+            from .motion import apply_fit
+            from .stills import eligibility
+
+            permit = eligibility(cfg, w, h)
+            if hold is not None:
+                permit *= 1.0 - hold
+            d0 = cv.absdiff(b, raw).max(axis=2)
+            ctrl = (d0 < max(14, int(np.percentile(d0, 55)))) & (permit >= 0.0)
+            if ctrl.mean() < 0.12:
+                ctrl = np.ones((h, w), bool)
+            if hold is not None:
+                ctrl &= hold < 0.01
+            T, reg = register(b, raw, ctrl, still=True)
+            r["registration"] = reg
+            if not reg["ok"]:
+                _write_debug(a, b, raw)
+                r.update(
+                    status="HOLD",
+                    issues=["UNSTABLE_REGISTRATION"],
+                    zoom_file=os.path.relpath(a.zoom, Path(a.report).resolve().parent),
+                    heatmap_file=os.path.relpath(a.heatmap, Path(a.report).resolve().parent),
+                )
+                return save(a.report, r)
+            mapped = apply_fit(raw, T)
+            valid = footprint(T, h, w)
+            e = mapped.astype("f") / 255
+            alpha, r["support"] = detect(
+                s,
+                e,
+                mode=a.mode,
+                allowed=permit * valid,
+                effects=fx,
+                mirror=a.mirror_reach,
+                threshold=cfg.get("change_thr"),
+                minimum=int(cfg.get("min_island_px", 12)),
+                push=cfg.get("push", 6),
+                feather=cfg.get("feather_px", 20),
+                still=True,
+                focus=focus,
+            )
+            if hold is not None:
+                alpha *= 1.0 - hold
+                alpha[hold >= 0.98] = 0.0
+            outside = (alpha <= 0.001) & valid
+            if hold is not None:
+                outside &= hold < 0.01
+            r["ssim_aligned"] = score = structural(b, mapped, outside)
+            if score is None or score < 0.65:
+                r["issues"].append("LOW_CONTROL_STRUCTURE")
+            if r["support"]["coverage"] > 0.84:
+                r["issues"].append("WIDESPREAD_DRIFT")
+            if cfg.get("shade_match", True) and a.mode != "lighting" and outside.sum() > 96:
+                e, r["shade_lab"] = shade(
+                    s, e, outside & collar(alpha > 0.02, max(14, round(0.05 * min(w, h))))
+                )
+            x = decode(s, SRGB)
+            y = decode(e, SRGB)
+            if a.retinex_detail:
+                require(
+                    a.mode in ("lighting", "surface"),
+                    "Never transfer original texture into new geometry",
+                )
+                y = retinex(x, y, 0.6, albedo=a.mode == "surface")
+            result = u8(encode(guarded_pyramid(x, y, alpha, hold), SRGB))
+            result[alpha <= 0] = b[alpha <= 0]
         else:
             ctrl = scope == 0
             if hold is not None:
@@ -314,7 +428,13 @@ def snap(a):
             T, reg = register(b, raw, ctrl, still=True)
             r["registration"] = reg
             if not reg["ok"]:
-                r.update(status="HOLD", issues=["UNSTABLE_REGISTRATION"])
+                _write_debug(a, b, raw)
+                r.update(
+                    status="HOLD",
+                    issues=["UNSTABLE_REGISTRATION"],
+                    zoom_file=os.path.relpath(a.zoom, Path(a.report).resolve().parent),
+                    heatmap_file=os.path.relpath(a.heatmap, Path(a.report).resolve().parent),
+                )
                 return save(a.report, r)
             from .motion import apply_fit
 
@@ -344,10 +464,12 @@ def snap(a):
                     hold,
                     valid,
                     reach=cfg.get("reach", 32),
-                    feather=cfg.get("feather_px", 15),
+                    feather=cfg.get("feather_px", 18),
                     still=True,
                     threshold=cfg.get("change_thr"),
                 )
+                if cfg.get("harmonize", True) and a.mode in ("object", "surface") and alpha.max() > 0.01:
+                    e, r["boundary_harmonize_max"] = harmonize_boundary(s, e, scope, focus > 0.01, hold)
                 if r["support"]["limit_hits"] > 3:
                     r["issues"].append("GEOMETRY_OUTSIDE_INTENT")
                 r["seam"] = boundary_report(s, e, alpha, scope, hold)
@@ -363,13 +485,23 @@ def snap(a):
                     "Never transfer original texture into new geometry",
                 )
                 y = retinex(x, y, 0.6, albedo=a.mode == "surface")
-            result = u8(encode(mix(x, y, alpha), SRGB))
+            blended = mix(x, y, alpha) if a.mode == "quad" else guarded_pyramid(x, y, alpha, hold)
+            result = u8(encode(blended, SRGB))
             result[alpha <= 0] = b[alpha <= 0]
     if a.mode == "global":
         r["grad_ssim"] = grad = structural(b, result, np.ones((h, w), bool), gradient=True)
         if grad is None or grad < 0.82:
             r["issues"].append("GLOBAL_LAYOUT_CHANGE")
         a.original = None  # A global grade has no cumulative outside support.
+    elif auto_scope:
+        fixed = (alpha <= 0.001) | (hold >= 0.98 if hold is not None else np.zeros((h, w), bool))
+        r["permission_max_diff"] = int(cv.absdiff(b, result)[fixed].max()) if fixed.any() else 0
+        if need is not None:
+            test = (need > 0.1) & ~(hold >= 0.98 if hold is not None else np.zeros((h, w), bool))
+            if test.sum() >= 16:
+                r["target_check"] = info = island_check(test, cv.absdiff(b, result).max(axis=2), 3)
+                if not info["components"] or info["missed"]:
+                    r["issues"].append("MISSING_TARGET_ISLAND")
     else:
         fixed = scope == 0
         if hold is not None:
@@ -381,6 +513,14 @@ def snap(a):
             if v is None:
                 continue
             test = (v > 0.1) & ~fixed
+            if (
+                test.sum() < 16
+                and (v > 0.1).any()
+                and hold is not None
+                and ((v > 0.1) & (hold >= 0.98)).any()
+            ):
+                r[which.lower() + "_check"] = {"occluded": True, "components": 0, "missed": 0}
+                continue
             r[which.lower() + "_check"] = info = island_check(test, cv.absdiff(b, result).max(axis=2), 3)
             if not info["components"] or info["missed"]:
                 r["issues"].append("MISSING_" + which + "_ISLAND")

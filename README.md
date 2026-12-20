@@ -1,4 +1,4 @@
-# Miracle Edit · 22.0.0
+# Miracle Edit · 24.0.0
 
 Reproducible shot editing and finishing for Manto. The workflow is **`miracle-soumya-deepta`**. Its launcher is [miracle-soumya-deepta.md](miracle-soumya-deepta.md). Frame comparisons, shot groups and still reviews open in **Manto Artifacts**. GitHub hosts only code, configuration, tests and documentation. No personal footage, live media bindings, external UI hosting, paid SDK, model weights or credentials belong in this repository.
 

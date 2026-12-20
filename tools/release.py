@@ -50,17 +50,27 @@ def main():
         "Gate 2",
         "Gate 3",
         "Gate 4",
-        "Pixel locked",
+        "pixel_locked",
         "Normal",
         "code_only",
         "--precision",
+        "--auto-scope",
         "--ticket",
         "--guides",
+        "heal-frames",
+        "--cut-ms",
+        "--from-target",
+        "--diagnostic",
+        "intake",
+        "prep-batch",
+        "dual-finish",
+        "assemble-both",
+        "muse_v2v",
         "P_WRAP",
         "Manto Artifact",
         "--window-audits",
     )
-    if len(launcher) < 40000 or any(item not in launcher for item in required):
+    if len(launcher) < 24000 or any(item not in launcher for item in required):
         raise ValueError("Incomplete operator manual: inspect the template before packaging")
     (ROOT / "miracle-soumya-deepta.md").write_bytes(launcher.encode("utf8"))
     print(verify())

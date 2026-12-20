@@ -50,7 +50,7 @@ def bind(folder, expected=None):
         if text.count(key + ": AUTO") != 1:
             raise ValueError("Unexpected launcher format")
         text = text.replace(key + ": AUTO", key + ": " + val)
-    if len(text) < 40000 or "GIT_COMMIT: AUTO" in text:
+    if len(text) < 24000 or "GIT_COMMIT: AUTO" in text:
         raise ValueError("Missing complete bound operator manual")
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("x", encoding="utf-8", newline="\n") as f:

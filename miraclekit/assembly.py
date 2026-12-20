@@ -335,9 +335,13 @@ def splice(a):
             },
         )
         save(dest, manifest)
+    held = audited.pop("_diagnostic_held_shots", []) if isinstance(audited, dict) else []
+    diag = bool(getattr(a, "diagnostic", False))
     report = dict(
         receipt,
-        status="REVIEW",
+        status="DIAGNOSTIC_HOLD" if (diag or held) else "REVIEW",
+        delivery_eligible=not (diag or held),
+        held_shots=held,
         mode="verified_copy" if fast else "lossless_encode" if a.archival else "web_encode",
         edited_shots=sorted(edits),
         shot_audits=audited,

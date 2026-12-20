@@ -32,7 +32,7 @@ class TestUnits(ut.TestCase):
         self.assertEqual(
             commands,
             set(
-                "probe normalize auto-roi lock-kf fuse-keyframes cut-windows last-frame stitch-windows smart-seam finish local-fx splice mux-stems sketch isolate selftest doctor plan track audit review catalog sheet retakes batch regions".split()
+                "probe normalize auto-roi lock-kf fuse-keyframes cut-windows last-frame stitch-windows smart-seam finish local-fx heal-frames splice mux-stems sketch isolate selftest doctor plan track audit review catalog sheet retakes batch regions intake prep-batch dual-finish assemble-both".split()
             ),
         )
 

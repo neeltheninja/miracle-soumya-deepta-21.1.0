@@ -28,7 +28,7 @@ from .common import (
     spans,
     u8,
 )
-from .corridor import boundary_report, corridor
+from .corridor import boundary_report, corridor, guarded_pyramid, harmonize_boundary
 from .evidence import audit
 from .fields import field
 from .integrity import check_scope
@@ -302,15 +302,16 @@ def _paste(a, layers, mode, m, stats):
                     feather=a.taper,
                     threshold=a.change_threshold,
                 )
+                if not getattr(a, "no_harmonize", False) and alpha.max() > 0.01:
+                    g, h_shift = harmonize_boundary(s, g, permit, primary > 0.01, protect)
+                    regions["boundary_harmonize_max"] = h_shift
                 record["corridor"] = regions
                 if regions.get("limit_hits", 0) > 3:
                     problems.append(fi)
-                if ((primary > 0.10) & ~valid).any():
+                if ((primary > 0.10) & (protect < 0.98 if protect is not None else True) & ~valid).any():
                     problems.append(fi)
                 if regions["core_pct"] > 85:
                     layer.fully_changed += 1
-                # Never average RGB or use old support to write newly occluded pixels.
-                # Fractional occlusion is measured on this frame and must win after transport.
                 bound = alpha.copy()
                 alpha = layer.motion(u8(gray(s)), alpha)
                 if protect is not None:
@@ -394,10 +395,7 @@ def _paste(a, layers, mode, m, stats):
                 prior = blur(anc - original, 2.5)
                 original = clamp(original + prior * (quiet * alpha * (1 - alpha))[..., None])
             if locked:
-                # The candidate already contains the source plate at partial edges.
-                # Suppress unauthorized residuals *before* any resampling. A pyramid
-                # on untrusted pixels would mix color from the other side of a hand.
-                z = mix(original, changed, alpha)
+                z = guarded_pyramid(original, changed, alpha, protect)
                 z[~active] = original[~active]
             elif mode == "smart-seam":
                 lx, ly, rw, rh = cv.boundingRect(active.astype("uint8"))

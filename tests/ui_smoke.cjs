@@ -29,6 +29,7 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright');
         await page.click('#flag');assert.equal(await page.evaluate(()=>window.answers.length),0);
         await page.click('#marks button:last-child');await page.waitForFunction(()=>!document.getElementById('video').seeking);assert.equal(+await page.inputValue('#seek'),data.clips[0].frames-1);
         await page.click('#marks button:first-child');await page.waitForFunction(()=>!document.getElementById('video').seeking);
+        if(await page.locator('#swapVariant').isVisible()){const before=await page.textContent('#title');await page.click('#swapVariant');await page.waitForFunction(()=>document.querySelector('#video').readyState>=2);assert.notEqual(await page.textContent('#title'),before);}
       }
       const form=await page.locator('button:not([data-frameo-control]),textarea:not([data-frameo-control]),select:not([data-frameo-control]),input:not([data-frameo-control])').count();assert.equal(form,0);
       if(!readonly) {

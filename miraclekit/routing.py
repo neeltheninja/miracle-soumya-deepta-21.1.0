@@ -71,10 +71,10 @@ def validate_brief(b):
             op not in ("previs", "restyle", "rebuild"),
             "Global/recreated work cannot guarantee untouched regions",
         )
-    if b.get("model") == MUSE:
+    if b.get("model") == MUSE and not b.get("muse_v2v"):
         require(
             op == "rebuild" and b.get("accept_new_motion") is True,
-            "Muse is a new take from images, not a video-to-video edit. Get explicit approval to rebuild.",
+            "muse_video_2 does not support video-to-video or locked edits (still-guided reconstruction only). Use seedance_2_5, happywan_preview, wan_3_0, or ltx_2_5_shot_edit for source edits, or approve operation=rebuild.",
         )
         require(
             not b.get("strict") and not b.get("preserve_performance"),
@@ -224,7 +224,7 @@ def plan(b, m, roi=None):
     minimum = 0
     limit = 30
     ref_limit = 30
-    if model == MUSE:
+    if model == MUSE and not b.get("muse_v2v"):
         seconds = int(b.get("seconds", max(4, seconds)))
         require(not b.get("first_frame") or not b.get("aspect"), "Opening still supplies its own shape")
         require(4 <= seconds <= 30, "Choose a Muse take between 4 and 30 seconds")
@@ -271,6 +271,9 @@ def plan(b, m, roi=None):
             ]
         )
         return result
+    if model == MUSE and b.get("muse_v2v"):
+        result["schema_preflight"] = "CHECK_LIVE_TOOL_SCHEMA_FOR_MUSE_V2V"
+        result.setdefault("warnings", []).append("VERIFY_MUSE_V2V_LIVE_IN_SESSION_SCHEMA")
     resolution = b.get("resolution", "720p")
     if model not in (LTX, COMPOSITE):
         caps = {
@@ -280,6 +283,7 @@ def plan(b, m, roi=None):
             "seedance_2_0_fast": {"720p"},
             "seedance_2_0_mini": {"720p"},
             FLASH: {"480p", "720p"},
+            MUSE: {"720p", "1080p"},
             OMNI: {"720p", "1080p", "2160p"},
         }
         if resolution not in caps.get(model, {"480p", "720p", "1080p"}):
@@ -331,6 +335,10 @@ def plan(b, m, roi=None):
             ref_limit = 9
             if b.get("aspect") not in (None, "16:9", "9:16", "1:1"):
                 problems.append("CHECK_ASPECT")
+        if model == MUSE:
+            min_in = 2
+            limit = 30
+            ref_limit = 20
         if model in (WAN, "wan_3_0_prime"):
             minimum = 2
             min_in = 1
