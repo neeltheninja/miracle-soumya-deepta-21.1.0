@@ -13,7 +13,7 @@ import cv2 as cv
 import numpy as np
 from PIL import Image
 
-from .common import aspect_ok, clamp, ensure_output, gray, load, load_rgb, require, save, sha, u8
+from .common import Refuse, aspect_ok, clamp, ensure_output, gray, load, load_rgb, require, save, sha, u8
 from .corridor import boundary_report, corridor, guarded_pyramid, harmonize_boundary
 from .fields import matte_image
 from .grade import Stack
@@ -274,6 +274,7 @@ def snap(a):
     if a.occluder_matte:
         occ, r["occluder_align"] = shield(a.occluder_matte, b)
         hold = occ if hold is None else np.maximum(hold, occ)
+    fused = False
     auto_scope = bool(getattr(a, "auto_scope", False) and scope is None and a.mode != "global")
     r["auto_scope"] = auto_scope
     if a.mode == "global":
@@ -355,6 +356,41 @@ def snap(a):
             r["registration"] = {"ok": True, "method": "global_no_lock"}
             if a.retinex_detail:
                 result = u8(encode(retinex(decode(s, SRGB), decode(raw / 255, SRGB), 0.5), SRGB))
+        elif a.mode in ("object", "surface") and cfg.get("solver", "fuse") == "fuse" and not a.retinex_detail:
+            from .fuse import still
+            from .stills import eligibility
+
+            fused = True
+            permit = scope
+            if permit is None:
+                area = eligibility(cfg, w, h)
+                permit = (area > 0.5).astype("f") if (area <= 0.5).any() else None
+            seed = need if need is not None else focus
+            try:
+                result, alpha, r["fusion"] = still(b, raw, target=seed, protect=hold, effect=fx, scope=permit)
+            except Refuse as why:
+                _write_debug(a, b, raw)
+                r.update(
+                    status="HOLD",
+                    issues=["NO_MEASURABLE_CHANGE"],
+                    reason=str(why),
+                    zoom_file=os.path.relpath(a.zoom, Path(a.report).resolve().parent),
+                    heatmap_file=os.path.relpath(a.heatmap, Path(a.report).resolve().parent),
+                )
+                return save(a.report, r)
+            r["registration"] = dict(ok=True, method="fusion", **r["fusion"].get("geometry", {}))
+            r["ssim_aligned"] = structural(b, raw, alpha <= 0)
+            r["look_at"] = []
+            if r["fusion"].get("edge", 0) > 18:
+                r["look_at"].append("SEAM")
+            if r["fusion"].get("reaches_limit"):
+                r["look_at"].append("EDIT_LIMIT")
+            if r["fusion"].get("peak_edit_area", 0) > 0.9:
+                r["look_at"].append("WIDESPREAD_CHANGE")
+            if not (alpha > 0).any():
+                r["issues"].append("NO_MEASURABLE_CHANGE")
+            elif r["fusion"].get("applied", 1) < 0.5:
+                r["issues"].append("EDIT_NOT_APPLIED")
         elif auto_scope:
             from .motion import apply_fit
             from .stills import eligibility
@@ -501,6 +537,19 @@ def snap(a):
         if grad is None or grad < 0.82:
             r["issues"].append("GLOBAL_LAYOUT_CHANGE")
         a.original = None  # A global grade has no cumulative outside support.
+    elif fused:
+        fixed = alpha <= 0
+        if scope is not None:
+            fixed |= scope == 0
+        r["permission_max_diff"] = int(cv.absdiff(b, result)[fixed].max(initial=0))
+        if r["permission_max_diff"]:
+            r["issues"].append("EXPLICIT_SCOPE_LEAK")
+        if need is not None:
+            test = (need > 0.1) & ~(hold >= 0.98 if hold is not None else np.zeros((h, w), bool))
+            if test.sum() >= 16:
+                r["target_check"] = info = island_check(test, cv.absdiff(b, result).max(axis=2), 3, hold)
+                if not info["components"] or info["missed"]:
+                    r["issues"].append("MISSING_TARGET_ISLAND")
     elif auto_scope:
         fixed = (alpha <= 0.001) | (hold >= 0.98 if hold is not None else np.zeros((h, w), bool))
         r["permission_max_diff"] = int(cv.absdiff(b, result)[fixed].max()) if fixed.any() else 0

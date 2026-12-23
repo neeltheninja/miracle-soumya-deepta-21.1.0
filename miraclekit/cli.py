@@ -477,7 +477,12 @@ def parser():
         "allow-resize",
         "no-harmonize",
         "no-auto-heal",
+        "classic",
+        "no-bend",
+        "no-texture",
     )
+    numeric(v, workers=0, max_grow=0)
+    strings(v, "model", "mend")
     v.add_argument("--caption-band", type=caption_band, default=(0.62, 0.96))
     numeric(
         v,

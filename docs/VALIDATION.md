@@ -2,6 +2,28 @@
 
 # Verification record and boundaries
 
+## 27.0.0 record
+
+Known-truth clips (synthetic, hosted-style H.264 round trip) through the public command. Values are mean absolute RGB error out of 255 against the clean target.
+
+| Trial | 26.0.0 | 27.0.0 Normal / Locked |
+|---|---|---|
+| 11-frame tint flip, mild | about 27 left in frames 15–24, reported as passed | 1.4 / 1.4 |
+| 11-frame tint flip, strong | about 72 left, held | 1.1 / 1.1 |
+| 97 frames returned for 87 | false hold | 1.7 / 1.9 |
+| 72 frames returned for 80 | false hold | 1.8 / 1.9 |
+| 24 fps returned for 30 fps | not measured | 2.1 / 2.2 |
+| 480×270 take for a 640×360 master | refused | 2.7 / 2.7 |
+| Hosted matte of another size and frame count | refused | 0.9 / 0.9 |
+| No matte at all | not possible | 0.9 / 0.9 |
+| Soft foreground edge, locked | 26.5 | 2.7 |
+
+Replays of four existing source and take pairs with real trackers' mattes (no new generation): mug to crystal cup, laptop to yellow laptop, the same laptop out of focus behind a crossing head, and a wolfdog to a purple cat. 26.0.0 kept the original mug on all 126 frames of the first and switched between old and new laptop in the third. 27.0.0 carried the edit on every frame of all four, with no sample changed outside the measured region, and all four still anchors locked where 26.0.0 held two. They were inspected by the maintainer, not by an audience.
+
+Time on a 4-core host, both results with checks and proxies: 72 frames at 1920×1080 in 26 s, 24 frames at 3840×2160 in 48 s. 26.0.0 needed 53.9 s for 24 frames at 1920×1080.
+
+Not covered: no hosted model was benchmarked, the flicker trials use synthetic flips, and the replays are four clips.
+
 ## What was exercised
 
 This is a postproduction toolkit and a proposed host-assisted skill, not a benchmark against a competitor. No fresh paid generation was requested or performed during this release. Existing candidate replays and synthetic tests are different sources of evidence.

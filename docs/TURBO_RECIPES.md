@@ -23,18 +23,21 @@ M prep-batch --source job/intake/master.mp4 --meta job/intake/meta.json --shots 
 
 Outputs `job/prep/prep_manifest.json` with every shot's `roi_video`, `heroes`, `keyframe_times`, `packed_dims`, aligned `scope/need/focus` `.npy` masks, projected keyframe PNG masks (`key_scope/f0000XX.png`), and aspect-matched isolated references.
 
-## 3. One-Command Dual Finish (BOTH Normal + Pixel-Locked From ONE Candidate — 0 Extra Video Credits!)
+## 3. One-Command Dual Finish (Normal + Pixel-Locked From ONE Take)
 
 ```sh
-M dual-finish --source job/prep/s3/s3.mp4 --candidate job/gen_s3.mp4 --candidate-record job/take3.json --roi-meta job/prep/s3/s3_roi_meta.json --ticket job/ticket3.json --scope-mask job/prep/s3/masks/scope.npy --need-mask job/prep/s3/masks/need.npy --focus-mask job/prep/s3/masks/focus.npy --protect-mask job/guard3.npy --id s03 --label "Shot 3" --revision v1 --out-dir job/dual_s3
+M dual-finish --source job/s3.mp4 --candidate job/gen_s3.mp4 --id s03 --label "Shot 3" --revision v1 --out-dir job/dual_s3
 ```
 
+Optional: `--target-mask` and `--protect-mask` take a hosted matte of any size, rate or slightly different frame count, `--roi-meta` places a cropped take, then `--mirror-reach`, `--max-grow`, `--mend A-B`, `--preserve-text`, `--change-threshold`. See [FUSION.md](FUSION.md).
+
 Outputs:
-- `job/dual_s3/normal/delivery_web.mp4` + `delivery_lossless.mp4` + `audit.json` (coherent zero-mask Normal output)
-- `job/dual_s3/locked/delivery_web.mp4` + `delivery_lossless.mp4` + `audit.json` (0/255 exact Pixel-Locked archival master)
-- `job/dual_s3/locked_healed/...` (automatically generated if `locked/` hits a 1–24 frame temporal flicker/tint spike, using 0-credit bilateral Retinex `heal-frames`!)
-- `job/dual_s3/dual_triage.jpg` (3-column Original | Normal | Pixel-Locked inspection sheet)
-- Paired `review_normal/clip.json` + `review_locked/clip.json` (`pair: "s03"`) for 1-click same-frame A/B variant switching inside Manto Artifact `ui/studio.html`!
+- `normal/` and `locked/`, each with `delivery_web.mp4`, `delivery_lossless.mp4`, `audit.json`, `frames.json`
+- `closeups.jpg` (native crops at the riskiest frames) and `dual_triage.jpg`
+- `review_normal/` and `review_locked/` with paired `clip.json` and `comparison.mp4`, plus `clips.json` and `proxies.json` for `catalog`
+- `dual_report.json` with `status`, `look_at` hints and the full `analysis`
+
+`--classic` runs the 26.0 two-pass route.
 
 ## 4. One-Command Dual Assembly + Artifact Packaging
 

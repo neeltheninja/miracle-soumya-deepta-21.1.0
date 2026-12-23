@@ -44,8 +44,8 @@ def matte_image(path, w, h, *, channel="auto"):
                     a = as_float(rgba[..., 3])
                 else:
                     a = as_float(np.asarray(im.convert("L")))
-    require(a.ndim == 2 and a.min() >= 0 and a.max() <= 1, "Mask must be a single plane in 0..1")
-    return resize(a, w, h, matte=True)
+    require(a.ndim == 2 and a.min() >= -0.002 and a.max() <= 1.002, "Mask must be a single plane in 0..1")
+    return resize(clamp(a), w, h, matte=True)
 
 
 def field(path, m, kind="mask"):
@@ -78,7 +78,7 @@ def field(path, m, kind="mask"):
                 yield finite(np.asarray(x, dtype="f"), "displacement")
                 continue
             a = as_float(x)
-            require(a.min() >= 0 and a.max() <= 1, "Expected 0..1 coverage/linear color values")
+            require(a.min() >= -0.002 and a.max() <= 1.002, "Expected 0..1 coverage/linear color values")
             require(
                 (scalar and a.ndim == 2) or (a.ndim == 3 and a.shape[-1] == 3),
                 "Color data needs three channels",
@@ -98,12 +98,20 @@ def field(path, m, kind="mask"):
         yield from repeat(f, n)
         return
     info = inspect_media(path)
+    index = None
+    if kind == "mask" and info["count"] != n:
+        from .deliver import clock_index
+
+        index = clock_index(info, m, kind)
     require(
-        info["count"] == n
-        and abs(float(rat(info["rate"]) - rat(m["rate"]))) * m["duration"] < 0.05
-        and not info["is_vfr"]
-        and not info["rotation"]
-        and not info["pts0"],
+        index is not None
+        or (
+            info["count"] == n
+            and abs(float(rat(info["rate"]) - rat(m["rate"]))) * m["duration"] < 0.05
+            and not info["is_vfr"]
+            and not info["rotation"]
+            and not info["pts0"]
+        ),
         f"{kind} timing mismatch. Conform and verify its first and last frames.",
     )
     if kind == "mask":
@@ -130,9 +138,14 @@ def field(path, m, kind="mask"):
             "gray16le",
         ]
         with raw_pipe(args) as pipe:
-            for _ in range(n):
-                v = np.frombuffer(read_exact(pipe, 2 * H * W), "<u2").reshape(H, W)
-                x = resize(as_float(v), w, h, matte=True)
+            at = -1
+            for i in range(n):
+                want = i if index is None else int(index[i])
+                while at < want:
+                    data = read_exact(pipe, 2 * H * W)
+                    at += 1
+                v = np.frombuffer(data, "<u2").reshape(H, W)
+                x = resize(as_float(v), w, h, matte=True).copy()
                 # Remove only the extreme codec pedestal. Do not binarize the rest.
                 x[x < 0.003] = 0
                 x[x > 0.997] = 1

@@ -135,9 +135,12 @@ def derive_from_target(a):
 
     m = ready(inspect_media(a.source, hash_file=True))
     n, w, h = m["count"], m["width"], m["height"]
-    native_file(a.from_target, m, "target")
+    from .deliver import conform_matte
+
+    Path(a.output).mkdir(parents=True, exist_ok=True)
+    a.from_target, _ = conform_matte(a.from_target, m, Path(a.output) / "target_native.npy")
     if a.protect_mask:
-        native_file(a.protect_mask, m, "protect")
+        a.protect_mask, _ = conform_matte(a.protect_mask, m, Path(a.output) / "protect_native.npy", role="protect", soft=True)
     require(
         4 <= a.margin_px <= 256 and 0 <= a.focus_px <= a.margin_px and 0 <= a.erode_px <= 64,
         "Invalid margin/erode",

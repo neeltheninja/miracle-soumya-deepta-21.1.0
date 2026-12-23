@@ -450,6 +450,15 @@ def _shared_flags(a):
 
 def dual_finish(a):
     """Produce BOTH Normal and Pixel-Locked deliverables from ONE generated candidate."""
+    if getattr(a, "classic", False):
+        return classic_dual(a)
+    from .deliver import dual_finish as finish
+
+    return finish(a)
+
+
+def classic_dual(a):
+    """The v26 two-pass route, kept for exact comparison and for tickets bound to its controls."""
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     m = ready(inspect_media(a.source, hash_file=True))

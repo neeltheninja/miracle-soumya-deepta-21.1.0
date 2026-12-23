@@ -1,6 +1,17 @@
-# Miracle Edit · 26.0.0
+# Miracle Edit · 27.0.0
 
 Reproducible shot editing and finishing for Manto. The workflow is **`miracle-soumya-deepta`**. Its launcher is [miracle-soumya-deepta.md](miracle-soumya-deepta.md). Frame comparisons, shot groups and still reviews open in **Manto Artifacts**. GitHub hosts only code, configuration, tests and documentation. No personal footage, live media bindings, external UI hosting, paid SDK, model weights or credentials belong in this repository.
+
+## What 27.0.0 changes
+
+- **One solver for video and stills** ([how it works](docs/FUSION.md)). A take becomes Normal and Pixel-Locked in one pass, a matte is optional, and a take or matte of another size, length or rate is conformed by content instead of being refused.
+- **The edit is never dropped.** Weak registration, a lost tracker or a wrong protection matte no longer bring the old object back.
+- **Flicker is repaired as a whole run, in both results.** `--mend A-B` repairs a range named by a person.
+- **Clean edges behind hands, hair and motion blur**, rebuilt from the picture's own colour line.
+- **Hints do not block.** `HOLD` is kept for a wrong file. Everything else is a frame to look at.
+- **About five times faster** at 1080p on the same host.
+
+The [verification record](docs/VALIDATION.md) lists the trials, including what 26.0.0 did on them. `--classic` keeps the previous route.
 
 ## Production entry point
 
@@ -45,6 +56,7 @@ bash run.sh review --source ../source.mp4 --candidate ../take01/delivery_web.mp4
 
 ## Reference
 
+- [Fusion finish](docs/FUSION.md) — how both results are made, report keys, limits.
 - [Operator guide](docs/FIELD_GUIDE.md) — coverage, optics, crop paths, shot preparation, retakes and sound.
 - [Routing](docs/ROUTES.md) — 15 editing families and model boundaries.
 - [Command reference](docs/CLI.md) — generated from the included parser.

@@ -95,7 +95,9 @@ class Upgrade26(ut.TestCase):
         prot = np.zeros((h, w), "f")
         prot[:, 48:52] = 0.5
         out = guarded_pyramid(orig, np.ones_like(orig), alpha * (1.0 - prot), prot)
-        self.assertLess(float(out[40, 50, 0]), 0.68)
+        # Half coverage in front of a background that rose by 0.6 rises by 0.3, not less: attenuating
+        # it a second time (v26) left the old object's colour in hair and motion blur.
+        self.assertAlmostEqual(float(out[40, 50, 0]), 0.70, delta=0.012)
 
     def test_3_auto_scope_pre_shade_stops_global_exposure_drift(self):
         with TemporaryDirectory() as td:
@@ -179,19 +181,36 @@ class Upgrade26(ut.TestCase):
             self.assertEqual(dual["locked"]["status"], "REVIEW", dual["locked"])
             self.assertTrue(dual["locked"]["auto_healed"])
             self.assertEqual(dual["locked"]["protected_worst"], 0)
+            self.assertEqual(dual["locked"]["healed_spans"], [[6, 7]])
+            # The classic two-pass route stays available, with its standalone audit-driven repair.
+            dual = call(
+                "dual-finish",
+                "--classic",
+                "--source",
+                d / "src.mp4",
+                "--candidate",
+                d / "cand.mp4",
+                "--target-mask",
+                d / "tgt.npy",
+                "--margin-px",
+                "18",
+                "--out-dir",
+                d / "dual_classic",
+            )
+            self.assertTrue(dual["locked"]["auto_healed"])
             # Also verify standalone heal-frames --from-audit directly on raw held locked audit
             healed = call(
                 "heal-frames",
                 "--source",
                 d / "src.mp4",
                 "--candidate",
-                d / "dual" / "locked" / "delivery_lossless.mp4",
+                d / "dual_classic" / "locked" / "delivery_lossless.mp4",
                 "--from-audit",
                 dual["locked"]["raw_locked_audit"],
                 "--scope-mask",
-                d / "dual" / "auto_masks" / "scope.npy",
+                d / "dual_classic" / "auto_masks" / "scope.npy",
                 "--need-mask",
-                d / "dual" / "auto_masks" / "need.npy",
+                d / "dual_classic" / "auto_masks" / "need.npy",
                 "--strict",
                 "--archival",
                 "--out-dir",

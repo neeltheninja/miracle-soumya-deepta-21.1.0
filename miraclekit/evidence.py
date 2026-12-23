@@ -186,7 +186,7 @@ def audit(
                 row[key + "_occluded"] = True
             elif region.any():
                 if exact:
-                    report = island_check(region, delta, min_change)
+                    report = island_check(region, delta, min_change, guard)
                     row[key + "_clusters"] = report
                     if report["missed"]:
                         flag("MISSING_" + key.upper() + "_ISLAND", i)

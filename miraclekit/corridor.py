@@ -86,14 +86,6 @@ def guarded_pyramid(orig, changed, alpha, protect=None):
     rx1, ry1 = min(w, lx + rw + pad), min(h, ly + rh + pad)
     sl = np.s_[ry0:ry1, rx0:rx1]
     a_sl = alpha[sl]
-    if protect is not None:
-        # Decontaminate semi-transparent foreground edges (hair, fingers, motion-blurred jaw)
-        # so residual color from the edited background does not bleed into the foreground fringe.
-        p_sl = protect[sl]
-        soft_fg = (p_sl > 0.02) & (p_sl < 0.98)
-        if soft_fg.any():
-            a_sl = a_sl.copy()
-            a_sl[soft_fg] *= np.power(1.0 - p_sl[soft_fg], 0.35)
     lin = mix(orig[sl], changed[sl], a_sl)
     pyr = pyramid(orig[sl], changed[sl], a_sl)
     if protect is not None:
@@ -182,8 +174,7 @@ def corridor(
     support = _linked(shell | core, core)
 
     # Use wider gentle ramps automatically when generous quiet margin exists inside scope.
-    eff_feather = np.where(d_out > feather * 1.4, float(feather) * 1.35, float(feather))
-    denom = np.maximum(1.0, np.minimum(eff_feather, d_core + d_out))
+    denom = np.maximum(1.0, np.minimum(float(feather) * (1 + 0.35 * smooth(d_out / (2.0 * feather) - 0.7)), d_core + d_out))
     ramp_out = smooth(d_out / denom)
     ramp_core = 1.0 - smooth(d_core / denom)
     alpha = np.minimum(ramp_core, ramp_out) * support

@@ -67,6 +67,11 @@ def main():
         "P_WRAP",
         "Manto Artifact",
         "--window-audits",
+        "--target-mask",
+        "--mend",
+        "--mirror-reach",
+        "closeups.jpg",
+        "HOSTED_COPY",
     )
     if len(launcher) < 24000 or any(item not in launcher for item in required):
         raise ValueError("Incomplete operator manual: inspect the template before packaging")

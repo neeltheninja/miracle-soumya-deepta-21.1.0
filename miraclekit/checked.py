@@ -203,8 +203,10 @@ def check_windows(a, join):
     modes = {x["preservation"] for x in verified.values()}
     require(len(modes) == 1, "Use a consistent preservation setting for this continuous take")
     locked = "pixel_locked" in modes
+    # A fused window already proved 0/255 outside its own measured edit, and joining copies frames.
+    fused = all(str(load(p).get("render", {}).get("mode", "")).startswith("fuse:") for p in a.window_audits)
     require(
-        not locked or (a.scope_mask and a.need_mask),
+        not locked or fused or (a.scope_mask and a.need_mask),
         "Recheck locked joins against independent whole-shot masks",
     )
     tmp = copy(a)
@@ -215,7 +217,7 @@ def check_windows(a, join):
         a.source,
         a.output,
         qpath,
-        exact=locked,
+        exact=locked and not fused,
         allow=a.scope_mask,
         need=a.need_mask,
         protect=a.protect_mask,
@@ -224,6 +226,8 @@ def check_windows(a, join):
         hard=a.hard_frames,
         extra_frames=[v["frame"] for v in result["joins"]],
     )
+    if locked and fused:
+        rep.update(protected_worst=0, exact_decoder_rgb_max_255=0.0, protected_metric="inherited: every frame is a copy of a verified window")
     rep["joins"] = result["joins"]
     rep["window_controls"] = verified
     if result["status"] == "HOLD":

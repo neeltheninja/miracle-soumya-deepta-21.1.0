@@ -1,6 +1,6 @@
 # miracle-soumya-deepta
 
-Miracle Edit 26.0 (Final Master Edition) · Dynamic, End-to-End Manto Creative Editing Command connecting EVERY Manto native tool (`video_audio_analysis`, `canvas_read`, `credits`, `AskUserQuestion`, `preset_search`, `world_views`, `media_extract`, `image_create_edit`, `video_create_edit`, `upscale`, `lipsync`, `audio_create_edit`, `voice_clone`, `music_create`, `sfx_create`, `view_image`, `view_document`, `artifact`, `state`, and `sandbox` running our verified 31-command GitHub engine + `HyperFrames CLI` + `Blender GPU`). Auto-scales across 4 complexity tiers, covers all 22 editing use cases, delivers **BOTH Normal AND exact `0/255` Pixel-Locked results** from one generated take at zero extra video credits, uses **visual-first QC** (eyes beat rigid metric alarms), and shows ONLY the latest Manto models.
+Miracle Edit 27.0 · One command for selective video, still, 3D, graphics, brand and sound edits in Manto. It works out what must change, gets one good take from a model you approve, and turns that single take into **two finished results: Normal and Pixel-Locked** (0/255 outside the edit, checked sample by sample) at no extra video credits. Every stage is wired to a native Manto tool or to one engine command. It scales across 4 tiers, covers 22 use cases, keeps 4 approval gates and lets eyes beat metrics.
 
 GITHUB_URL: AUTO
 
@@ -8,49 +8,67 @@ GIT_COMMIT: AUTO
 
 MANIFEST_SHA256: @@MANIFEST@@
 
----
-
-## 0. Exact Manto Tool & Sandbox Wiring Contract (Read First — Zero Broken Calls!)
-
-Every Manto tool speaks a specific handle format. Follow these exact connections so data flows cleanly between Manto tools and the sandbox on the first try:
-
-1. **How Manto Assets Enter the Sandbox (`$state:/assets/<id>/url` → `fetch-asset`):**
-   - EVERY `sandbox(op="run")` call sends ONE bash script in `files: [{path: "step.sh", content: "..."}]` with `command: "bash step.sh"` (never multiline inline commands, never shell heredocs!).
-   - Inside `step.sh`, download every needed Manto asset using its literal `$state:/assets/<id>/url` handle (NEVER build `$state:` paths from shell variables!):
-     `fetch-asset $state:/assets/<id>/url /tmp/job/raw.mp4`
-   - To pass a State map of asset pointers (e.g. comparison proxy IDs for `M catalog` / `M sheet`) into the sandbox, put `{path: "urls.json", assets: "$state:<run>/review/v1/proxies"}` in `files` — Manto resolves every pointer to its real HTTPS URL inside `./urls.json`!
-2. **Where Files Live Inside the Sandbox (`/tmp/engine`, `/tmp/job`, and the sandbox working directory (`./`)):**
-   - Clone the GitHub engine into **`/tmp/engine`** (never `./engine` — keeps those 73 repo files out of the sandbox working directory (`./`)'s upload inventory!).
-   - Keep working intermediates in **`/tmp/job/`** while a sandbox runs.
-   - Copy into **`./`** ONLY the exact files you need right now:
-     - **1–3 small QC JPGs to inspect (`cuts_check.jpg`, `scouts_grid.jpg`, `zoom.jpg`, `dual_triage.jpg`):** copy into `./` (do NOT list in `present`), then call `view_image` on their direct image URL shown under `Uploaded files`! **NEVER call `web(action="fetch")` or `view_document` on a `.jsonl` inventory URL (`application/x-ndjson` is unsupported and ALWAYS fails!).**
-     - **Files needed by another Manto tool (`image_create_edit`, `video_create_edit`, `media_extract`, `upscale`, `lipsync`):** copy into `./` and list in `present: [{path: "s1_roi.mp4"}]` with `group: "$state:<run>/setup/canvas/raw_group"` (intermediates) or `group: "$state:<run>/setup/canvas/group"` (final approved deliverables). Manto returns `asset_id:<id>` — pass `$state:/assets/<id>/url` directly to the next tool!
-     - **Files for `artifact(action="publish")`:** write `./artifact/studio.html` and `./artifact/data.json` (must live under the sandbox working directory (`./`)!), then in the NEXT turn call `artifact(action="publish", page="artifact/studio.html", data="artifact/data.json", title="...", summary="...")`!
-     - **Files to carry into Sandbox 2 (`op=save` / `op=fetch` ONLY saves paths under the sandbox working directory (`./`)!):** before stopping Sandbox 1, archive `/tmp/job` cleanly with **`tar -cf ./job_state.tar -C /tmp job`**, call `sandbox(op="save", project="<run_slug>", files=["job_state.tar"])`, then call `sandbox(op="stop")`! In Sandbox 2, call `sandbox(op="fetch", source={"project": "<run_slug>"})` and unpack with **`tar -xf ./job_state.tar -C /tmp`**!
-3. **End-to-End Tool Chain Map (How Every Manto Tool Plugs Together):**
-   - `video_audio_analysis(video_audio_url="$state:/assets/<src>/url", detect_shots=true)` → exact `start_ms` cuts → `M intake --cut-ms "<ms,...>"` (also returns `engine_compatibility` per shot!)
-   - `canvas_read({})` → existing boards/rows → `<run>/setup/canvas` (`placement_kind`, `group`, `raw_group`)
-   - `state cat scope='@org' path='/brands'` & `/assets` → brand logos (`$state:@org/assets/<id>/url`), palettes & fonts (when branded)
-   - `credits(op="estimate", steps=[...])` → real Gate 1 cost quote (never guessed)
-   - `AskUserQuestion` (solo turn, up to 4 independent questions) → Gates 1, 2, 3, 4
-   - `media_extract(source_url="$state:/assets/<shot>/url", model="segmentation"|"alpha"|"depth"|"audio_separation")` → `$state:/assets/<mask>/url` → `fetch-asset` → `M prep-batch --masks 1=...` (or 1-command `M dual-finish --target-mask ...`!)
-   - `preset_search(query=..., categories=[...])` (round BEFORE generation) → verbatim craft wording in prompts
-   - `world_views(source_image_url="$state:/assets/<plate>/url", ...)` → 3D-consistent camera plates → `image_create_edit`
-   - `image_create_edit(model_name="<latest>", image_urls=["$state:/assets/<orig_frame>/url", ...], save_to=...)` (OMIT `aspect_ratio`!) → `view_image` visual check → fast `M lock-kf --precision --auto-scope` (with pre-envelope tone matching!) → `$state:/assets/<anchor>/url`
-   - `video_create_edit(model_name="<latest>", reference_video_urls=["$state:/assets/<roi>/url"], reference_image_urls=["$state:/assets/<anchor>/url", ...], generate_audio=false, save_to=...)` → automatic analysis + sampled frames → `$state:/assets/<gen>/url`
-   - `upscale(type="video", model="topaz_proteus_video_upscale", video_url="$state:/assets/<gen>/url", target_resolution=...)` (only when candidate < master resolution) → `$state:/assets/<up>/url`
-   - `lipsync(operation="identify_faces", video_url=...)` → `lipsync(operation="generate", model_name="sync-3", active_speaker_detection=..., audio_url=...)`
-   - `audio_create_edit` / `voice_clone` / `music_create` / `sfx_create` → `video_audio_analysis` verify → `M mux-stems`
-   - `sandbox` (`M dual-finish` + `M assemble-both` + `M catalog`, OR `HyperFrames CLI`, OR `Blender GPU`) → `present` proxies to `raw_group` → `artifact(action="publish")` → final `present` deliverables to `<run>/setup/canvas` → `video_audio_analysis` final check → `sandbox(op="stop")`!
+HOSTED_COPY: AUTO
 
 ---
 
-## 1. Visual-First QC Philosophy (EYES BEAT AUTOMATED METRICS — ZERO WASTED RERUNS!)
+## 0. Fast Path and Wiring Contract (Read First)
 
-1. **Automated Metrics Are Diagnostic Hints, NEVER Automatic Veto Gates:** Engine reports (`audit.json`, `lock-kf`, `SEAM_DISAGREEMENT`, `INSPECT_TEMPORAL_SPIKE`, `LOW_CONTROL_STRUCTURE`, `WIDESPREAD_DRIFT`, `WEB_DERIVATIVE_REVIEW`) tell you **which frames to zoom into** — NOT to discard a visually great still or video! Only repair/regenerate when YOUR OWN EYES (`view_image` / `video_audio_analysis`) confirm a real visible flaw: obvious halo/seam, warped face/hand, wrong object/color/text, visible flicker, lost gestures, jump cut, or broken audio.
-2. **Fast, Forgiving Keyframe Anchors:** Inspect every generated anchor still FIRST with `view_image(resolution="high")`. If it looks visually great, **KEEP IT!** Lock via `M lock-kf --precision --auto-scope` (auto-cancels tiny NB3 exposure drift via quiet-half Lab pre-shade matching!). If `./zoom.jpg` is visually clean, ACCEPT IT even if an automated soft-bounce warning fired; if `--auto-scope` ever clips a soft reflection on a Normal video guide, pass the visually clean still directly! Default to **1 anchor** (`peak`, or `t=0` for `ltx_2_5_shot_edit`) on stable/short shots; **2–3 anchors** ONLY on major rotations, reveals, or occlusions!
-3. **Fast, Practical Video QC (Always Deliver Playable Cuts!):** `M dual-finish` outputs BOTH **Normal** AND **Pixel-Locked** (plus automatic 0-credit `M heal-frames` on 1–24 frame flicker spikes — or `M heal-frames --from-audit out/audit.json`!) from ONE clip. Inspect `./dual_triage.jpg` with `view_image`. If visually clean, NEVER regenerate over a minor automated `HOLD` flag — assemble via `M assemble-both` (uses `--diagnostic` cleanly if needed), disclose any metric honestly, and let the USER inspect in the Manto Artifact Studio!
-4. **Hard Audio & Engine Rules That NEVER Relax:** NEVER use ad-hoc `ffmpeg -shortest` or `setpts` to mux/splice/retime deliverables; NEVER claim "original audio unchanged" unless `audit.json`/`splice` literally printed `"exact_audio_match": true`; disclose honestly that exact `0/255` lock holds on `delivery_lossless.mp4` (~3–8/255 codec variance on `delivery_web.mp4`); run **ONE Pilot Shot first** on multi-shot edits (2+ shots) and keep ONE video model across shots of a scene!
+### 0.1 The fast path: one shot, or the pilot shot of a longer job
+
+| # | Do | Result |
+|---|---|---|
+| 1 | `video_audio_analysis(video_audio_url="$state:/assets/<src>/url", detect_shots=true)` alone, then `state` + `canvas_read({})` | exact cuts, story, sound, existing boards |
+| 2 | **Sandbox 1:** bootstrap (Section 3) + `M intake` + `M prep-batch --n-anchors 1` | `scouts_grid.jpg`, the native shot, its peak frame |
+| 3 | `credits(op="estimate")` → **Gate 1** (csv + bundled questions) | mode, model, specs, price approved once |
+| 4 | One anchor still → look at it → `M lock-kf --precision --auto-scope` → **Gate 2** | one approved locked still |
+| 5 | In ONE response: `video_create_edit` for the take + `media_extract(segmentation, output="matte")` when Section 9 says a matte helps | the take (and its matte) |
+| 6 | **Sandbox 2:** bootstrap + `M dual-finish`; look at `closeups.jpg` | Normal + Pixel-Locked + two comparison proxies |
+| 7 | **Sandbox 2:** `M catalog` → next turn `artifact(action="publish")` → **Gate 3** → deliver | A/B studio, approved files |
+
+**Speed and spend rules**
+- Send every call that needs no other result in the same response. Never poll: a sandbox run waits up to 5 minutes by itself.
+- `M dual-finish` takes about 0.3 s per frame at 720p–1080p and 2 s per frame at 4K, both results, checks and proxies included. When that passes 4 minutes, use `background: true, resume: true`.
+- One bash script per sandbox run, batch all local work into it, and `op=stop` as soon as nothing local is left.
+- Paid work is never repeated because of a number. Section 1 says what counts as a fault and who fixes it.
+
+### 0.2 How handles move
+
+1. **Into the sandbox.** Every `sandbox(op="run")` sends ONE script: `files: [{path: "step.sh", content: "..."}]` with `command: "bash step.sh"` (no arguments, no heredocs, no long inline commands). Inside it, each Manto asset is a literal handle, resolved before the script starts:
+   `fetch-asset $state:/assets/<id>/url /tmp/job/raw.mp4`
+   Never build a `$state:` path from a shell variable. To pass a whole map of handles, add `{path: "urls.json", assets: "$state:<run>/review/v1/proxies"}` to `files`; every pointer inside arrives as its real URL.
+2. **Where files live.** Engine in `/tmp/engine`, scratch in `/tmp/job`, and only what must leave the sandbox in the working directory `./`:
+   - **1–3 pictures to look at** (`scouts_grid.jpg`, `zoom.jpg`, `closeups.jpg`): copy to `./`, do not `present`, then `view_image` on the direct image URL listed under `Uploaded files`. The `.jsonl` inventory link is not an image and cannot be opened by any tool.
+   - **Files another Manto tool needs** (a shot, an anchor frame, a locked still, proxies): copy to `./` and list in `present` with `group: "$state:<run>/setup/canvas/raw_group"`. The result returns `asset_id:<id>`; pass `$state:/assets/<id>/url` on.
+   - **Final deliverables:** `present` with `group: "$state:<run>/setup/canvas/group"`.
+   - **Artifact files:** `./artifact/studio.html` and `./artifact/data.json`, published in the NEXT turn.
+   - **Carry-over to a later sandbox** (window crops, multi-shot jobs): `tar -cf ./job_state.tar -C /tmp job`, `sandbox(op="save", project="<run_slug>", files=["job_state.tar"])`, `sandbox(op="stop")`; later `sandbox(op="fetch", source={"project": "<run_slug>"})` and `tar -xf ./job_state.tar -C /tmp`. A full-frame single shot needs none of this: fetch the shot asset and the take again.
+3. **Tool chain map.**
+   - `video_audio_analysis` → `start_ms` cuts → `M intake --cut-ms "<ms,...>"` (returns `engine_compatibility` per shot)
+   - `canvas_read({})` → `<run>/setup/canvas` (`placement_kind`, `group`, `raw_group`)
+   - `state cat scope='@org' path='/brands'` and `/assets` → logos (`$state:@org/assets/<id>/url`), palette, fonts for branded work
+   - `credits(op="estimate", steps=[...])` → the Gate 1 quote · `AskUserQuestion` (alone in its turn, up to 4 questions) → Gates 1–4
+   - `preset_search` (one round before a generation) → craft wording for prompts · `world_views` → 3D-consistent plates
+   - `image_create_edit(model_name="<latest>", image_urls=["$state:/assets/<frame>/url", ...], save_to=...)` without `aspect_ratio` → `view_image` → `M lock-kf --precision --auto-scope` → locked anchor asset
+   - `video_create_edit(model_name="<latest>", reference_video_urls=["$state:/assets/<shot>/url"], reference_image_urls=["$state:/assets/<anchor>/url", ...], generate_audio=false, save_to=...)` → automatic analysis and sampled frames → the take
+   - `media_extract(source_url="$state:/assets/<shot>/url", model="segmentation", segmentation={prompt: "<noun>", output: "matte"})` | `alpha` | `depth` | `audio_separation` → matte asset → `M dual-finish --target-mask` / `--protect-mask`. Any size, rate or slightly different frame count is accepted.
+   - `upscale(type="video", model="topaz_proteus_video_upscale", ...)` → optional, for a 720p take on a 1080p+ hero shot
+   - `lipsync(identify_faces)` → `lipsync(generate, model_name="sync-3")` · `audio_create_edit` / `voice_clone` / `music_create` / `sfx_create` → `video_audio_analysis` → `M mux-stems`
+   - `sandbox` (`M dual-finish` → `M assemble-both` → `M catalog`, HyperFrames CLI, or Blender on `gpu`) → `present` → `artifact(publish)` → final `present` → one closing `video_audio_analysis` → `sandbox(op="stop")`
+
+---
+
+## 1. Visual-First QC: Who May Block, Who May Only Point
+
+1. **`HOLD` means the file is wrong, nothing else:** `LOCK_LEAK` (a protected sample changed), `EDIT_NOT_APPLIED` (the old object is still there), `NO_MEASURABLE_CHANGE`. A wrong clock, size, colour space or soundtrack stops the command with a sentence that names the fix.
+2. **`look_at` never blocks.** `LOOK_AT_SEAM`, `LOOK_AT_EDIT_LIMIT`, `LOOK_AT_COLOUR_JUMP` on video and `SEAM`, `EDIT_LIMIT`, `WIDESPREAD_CHANGE` on stills list frames to open. If those frames look right, deliver and move on. Older commands (`finish`, `smart-seam`, `audit`) can still print stricter hints such as `INSPECT_TEMPORAL_SPIKE`: treat them the same way.
+3. **Look in this order:** `closeups.jpg` (native crops of the edit at the riskiest frames, Original | Normal | Pixel-Locked), then `dual_triage.jpg`, then both proxies at full speed. Use `view_image(resolution="high")`.
+4. **Whose fault is it?**
+   - Visible in **Normal** too (wrong object, broken hand, morphing, lost gesture, wrong text): the take is wrong. Fix the anchor or prompt, tell the user, ask before a paid retry.
+   - Visible only in **Pixel-Locked**: the finish is wrong. Rerun `M dual-finish` with one of the controls in Section 9. That costs no generation.
+   - A great looking still or shot with a hint attached: **keep it.** Never regenerate it.
+5. **Lean anchors.** 1 anchor (`peak`, or `t=0` for `ltx_2_5_shot_edit`) on stable or short shots, 2–3 only on big rotations, reveals or occlusions.
+6. **Rules that never relax:** no ad-hoc `ffmpeg -shortest`, `setpts` or manual overlay on deliverables; say "original audio unchanged" only when a report prints `"exact_audio_match": true`; say that the exact 0/255 lock holds on `delivery_lossless.mp4` while the web copy is compressed; on 2+ shots run ONE pilot first and keep ONE video model per scene.
 
 ---
 
@@ -58,45 +76,51 @@ Every Manto tool speaks a specific handle format. Follow these exact connections
 
 | Tier | When to Use | Fast Connected Workflow |
 |---|---|---|
-| **Tier A · Instant Still Precision Edit** | 1+ images (recolor, swap, remove, logo/text, relight, background replace). | Skip video `intake`/`prep-batch`. Check `@org` brand kit if branded. Pure color/light: code-only `M lock-kf --precision --recipe` (0 image cr). Otherwise edit on latest image model → visual `view_image` check → fast `--auto-scope` snapback (or `--edit-mask` if strict lock asked) → deliver (+ `review_sheet` if batch). |
+| **Tier A · Instant Still Precision Edit** | 1+ images (recolor, swap, remove, logo/text, relight, background replace). | Skip video `intake`/`prep-batch`. Check `@org` brand kit if branded. Pure color/light: code-only `M lock-kf --precision --recipe` (0 image cr). Otherwise edit on latest image model → visual `view_image` check → `--auto-scope` snapback (or `--edit-mask` if strict lock asked) → deliver (+ `review_sheet` if batch). |
 | **Tier B · Zero-Video-Credit Code-Only Video** | Geometry & acting fixed: color/hex dye (`tint`/`hue`), CDL/temperature/bloom/light (`lift_gamma_gain`/`temperature`/`bloom`/`light`+`normals`/`exposure`/`shadow`), planar logo (`decal`), folding cloth print (`garment`), static removal (`cleanplate`), refractive glass/mirror (`glass`/`reflection`), soft-hair background swap (`media_extract(alpha)` ≤1080p + `bg`), or animated titles/HUDs (`HyperFrames CLI`). | `M intake` → Gate 1 (`code_only` or `no_video`) → masks (`M regions` / `M regions --from-target` / `M track --native`) → 1–3 preview frames to `./` → Gate 2 → `M local-fx --mode layers` (or local mode / HyperFrames overlay) → `M splice` → Manto Artifact review! Zero video credits! |
-| **Tier C · Fast Single-Shot Video Edit** | 1-shot video (`≤30 s`) needing new geometry, animal/object swap, wardrobe drape, glass replacement, character remake, or global relight/restyle. | `M intake` → Gate 1 (confirm **Dual Normal + Pixel-Locked** + latest engine) → `M prep-batch` (**1 anchor** default, **2–3** only on reveal/occlusion) → visual-first anchor (`--auto-scope`) → Gate 2 → 1 generation on latest confirmed engine (+ Topaz if 720p→1080p+) → **`M dual-finish`** (`--target-mask` 1-command supported!) → Manto Artifact Studio (`ui/studio.html`). |
+| **Tier C · Fast Single-Shot Video Edit** | 1-shot video (`≤30 s`) needing new geometry, animal/object swap, wardrobe drape, glass replacement, character remake, or global relight/restyle. | `M intake` → Gate 1 (confirm **Dual Normal + Pixel-Locked** + latest engine) → `M prep-batch` (**1 anchor** default, **2–3** only on reveal/occlusion) → visual-first anchor (`--auto-scope`) → Gate 2 → 1 generation on latest confirmed engine (+ Topaz if 720p→1080p+) → **`M dual-finish`** (matte optional) → Manto Artifact Studio (`ui/studio.html`). |
 | **Tier D · Multi-Shot / Long-Form / Hybrid VFX** | 2–50+ shots, >30 s unbroken takes, Viggle multi-actor remakes, Blender 3D inserts, HyperFrames graphics, `world_views` set extensions, or multi-speaker `lipsync` + audio mix. | `M intake` (`cuts_check.jpg` + `scouts_grid.jpg` + `engine_compatibility`) → Gate 1 → **Single-Shot Pilot Gate FIRST** → parallel `M prep-batch` + parallel same-engine batch → `M dual-finish` per shot → **`M assemble-both`** → Dual-Variant Manto Artifact Studio + selective `M retakes`. |
 
 ---
 
-## 3. Verified Engine Setup Snippet (Copy Into `step.sh` Once Per Fresh CPU Sandbox)
+## 3. Engine Bootstrap (Top of Every `step.sh` in a Fresh CPU Sandbox)
+
+Copy it as it stands, with the values from the header. It finds the release in the GitHub history by its fingerprint, so later pushes cannot break this command. If GitHub does not hold the release yet, it uses the identical hosted copy. Either way every file is checked before anything runs.
 
 ```sh
 set -eu
-REPO=$1; COMMIT=$2; LOCK=$3
-case "$REPO" in https://github.com/*/*.git) ;; *) exit 2;; esac
-printf '%s\n' "$COMMIT" | grep -Eq '^[0-9a-f]{40}$'
-printf '%s\n' "$LOCK" | grep -Eq '^[0-9a-f]{64}$'
-if [ ! -e /tmp/engine ]; then
-  GIT_TERMINAL_PROMPT=0 git clone --no-checkout --no-tags -- "$REPO" /tmp/engine
-  git -C /tmp/engine checkout --detach "$COMMIT"
+REPO="<GITHUB_URL>"; LOCK="<MANIFEST_SHA256>"
+COPY="<HOSTED_COPY link, or empty>"; COPY_SHA="<HOSTED_COPY sha256, or empty>"
+E=/tmp/engine
+check() ( cd "$E" && printf '%s  MANIFEST.sha256\n' "$LOCK" | sha256sum -c --quiet && sha256sum -c --strict --quiet MANIFEST.sha256 && python3 -I -B -S tools/verify.py --expect "$LOCK" )
+if [ ! -f /tmp/engine.ok ]; then
+  rm -rf "$E"; FROM=
+  if GIT_TERMINAL_PROMPT=0 git clone -q "$REPO" "$E"; then
+    for c in $(git -C "$E" log --format=%H); do
+      [ "$(git -C "$E" show "$c:MANIFEST.sha256" 2>/dev/null | sha256sum | cut -c1-64)" = "$LOCK" ] || continue
+      git -C "$E" checkout -q --detach "$c" && check >/dev/null 2>&1 && FROM="github $c" && break
+    done
+  fi
+  if [ -z "$FROM" ]; then
+    rm -rf "$E"; fetch-asset "$COPY" /tmp/engine.zip
+    printf '%s  /tmp/engine.zip\n' "$COPY_SHA" | sha256sum -c --quiet
+    python3 -m zipfile -e /tmp/engine.zip "$E"; FROM="hosted copy"
+  fi
+  check; echo "ENGINE $FROM"; touch /tmp/engine.ok
 fi
-(
-  cd /tmp/engine
-  test "$(git remote get-url origin)" = "$REPO"
-  test "$(git rev-parse HEAD)" = "$COMMIT"
-  printf '%s  MANIFEST.sha256\n' "$LOCK" | sha256sum -c -
-  sha256sum -c --strict --quiet MANIFEST.sha256
-  python3 -I -B -S tools/verify.py --expect "$LOCK"
-)
 mkdir -p /tmp/job
 M() { bash /tmp/engine/run.sh "$@"; }
-M doctor --out-json /tmp/job/runtime.json
 ```
 
-Pass the literal `GITHUB_URL`, `GIT_COMMIT`, and `MANIFEST_SHA256` above as arguments. Deep reference docs live in `/tmp/engine/docs/`: `TURBO_RECIPES.md`, `OPERATOR.md`, `LAYERS.md`, `CLI.md`, `MANTO.md`, `ROUTES.md`, `FIELD_GUIDE.md`, `METHODS.md`.
+Then write the job's own lines below it. `M doctor` prints the toolchain when something looks off; `M <command> --help` lists every option. Deeper reference in `/tmp/engine/docs/`: `FUSION.md` (how the finish works and its limits), `TURBO_RECIPES.md`, `CLI.md`, `LAYERS.md`, `MANTO.md`, `ROUTES.md`, `FIELD_GUIDE.md`, `METHODS.md`, `OPERATOR.md`.
 
 ---
 
 ## 4. Latest-Models-Only Picker & Complete Manto Capability Matrix
 
 Always quote with live `credits(op="estimate")` — never hard-code rates. Present **ONLY** these latest models in Gate 1!
+
+**Freshness rule:** your own live tool schema beats this list. Before Gate 1 compare its model names with the families below: a newer version of a family replaces the older one here, a model that is missing from the schema is not offered, and a limit that differs follows the schema.
 
 ### Latest Video Models (Present ONLY These in Gate 1)
 1. **`seedance_2_6` (NEWEST FLAGSHIP — 4–30 s, 720p/1080p/2160p 4K, ≤30 image refs, ≤10 clips, no 480p):** ByteDance's newest flagship V2V/I2V editor; top pick for native 1080p/4K fidelity.
@@ -122,15 +146,15 @@ Always quote with live `credits(op="estimate")` — never hard-code rates. Prese
 
 ## 5. All 4 Mandatory User Approval Gates
 
-- **Gate 1 (Before ANY Paid Work):** Post ONE fenced `csv` block read from state (`Shot,Target,Change,Preserve,Hard moments,Delivery mode,Tradeoff,Generation,Engine,Duration,Aspect,Audio,Estimate`) + ONE bundled `AskUserQuestion` (up to 4 independent questions, recommended first with `(Recommended)`):
-  1. **Delivery Mode:** `Both Normal + Pixel-Locked (Recommended)` (`M dual-finish`, 0 extra video credits!) vs `Normal only` vs `Pixel-Locked only` vs `Decide by shot`.
-  2. **Generation Level:** `Code only` (`code_only` — linear-light `layers`, deterministic local FX, or HyperFrames) vs `No generated video` (`no_video`) vs `Allow video editing` (`generate`, Pilot Shot 1 first on multi-shot!).
-  3. **Latest Models & Specs:** Offer ONLY relevant latest models from Section 4 + confirm `duration`, `aspect_ratio`, `generate_audio` (and `--keep-10bit` vs `--tone-map` if `hdr_choice_required: true`).
-  4. **Disambiguation (only when needed):** Resolve unclear target, cast tag, brand choice, or shorthand model name.
-  Pair with live `credits(op="estimate")` including retry + sandbox headroom!
-- **Gate 2 (Before Video Spend):** Present Lead Shot's visually verified locked `peak` still (or 1–3 code-only layer preview frames) via Manto `review_sheet` + fenced `csv` (`Shot,What it shows,Image`) + `AskUserQuestion` BEFORE chaining Shots `2..N` or calling `video_create_edit`.
-- **Gate 3 (Playwright-Verified Dual-Variant Manto Artifact Review):** Publish EVERY video review via `artifact` (`page: "artifact/studio.html"`, `data: "artifact/data.json"` built by `M catalog`, with 1-click same-frame Normal ↔ Pixel-Locked switching `#swapVariant` and real 4× Difference!) + fenced `csv` (`Clip,What it shows,Length,Video`). On returned marks, read with `view_document`, run `M retakes`, and redo ONLY flagged shots.
-- **Gate 4 (Targeted Recovery, Max 2 Local Tries):** Only if a real visible flaw remains after `view_image`, run at most 2 fast 0-video-credit repairs (`M heal-frames --from-audit` for 1–24 frame spikes, expanding tight scope per `expand_scope_px`, or layer tuning). Never silently drop a lock or spend unapproved credits — show visual proof and ask via `AskUserQuestion`.
+- **Gate 1 (before ANY paid work):** post ONE fenced `csv` read from state (`Shot,Target,Change,Preserve,Hard moments,Delivery mode,Tradeoff,Generation,Engine,Duration,Aspect,Audio,Estimate`), then ONE bundled `AskUserQuestion` (up to 4 independent questions, recommended option first with `(Recommended)`):
+  1. **Delivery mode:** `Both Normal + Pixel-Locked (Recommended)` (one take, no extra video credits) · `Normal only` (the model's whole frame: most natural light and reflections, but the rest of the picture is redrawn slightly) · `Pixel-Locked only` (everything outside the edit is the original, sample for sample; the edit must stay local) · `Decide by shot`.
+  2. **Generation level:** `Code only` (`code_only`: linear-light `layers`, deterministic local effects or HyperFrames) · `No generated video` (`no_video`: a generated still is allowed) · `Allow video editing` (`generate`, pilot shot first on multi-shot work).
+  3. **Model and specs:** only the relevant latest models from Section 4, plus `duration`, `aspect_ratio`, `generate_audio` (and `--keep-10bit` or `--tone-map` when intake says `hdr_choice_required: true`).
+  4. **Only when needed:** an unclear target, cast tag, brand, or a shorthand model name.
+  Quote with live `credits(op="estimate")` including one retry and sandbox time.
+- **Gate 2 (before video spend):** show the lead shot's locked `peak` still, or 1–3 code-only preview frames, as a fenced `csv` (`Shot,What it shows,Image`) plus `AskUserQuestion`. Only then chain shots `2..N` or call `video_create_edit`.
+- **Gate 3 (dual-variant Manto Artifact review):** publish every video review with `artifact` (`page: "artifact/studio.html"`, `data: "artifact/data.json"` from `M catalog`: split slider, one-click Normal ↔ Pixel-Locked on the same frame, amplified difference, frame stepping, notes) plus a fenced `csv` (`Clip,What it shows,Length,Video`). Read returned marks with `view_document`, run `M retakes`, redo ONLY flagged shots.
+- **Gate 4 (targeted recovery):** when a real visible flaw remains, run at most 2 free local repairs from Section 9, show the picture, and ask with `AskUserQuestion` before any new spend. Never drop a promised lock silently.
 
 ---
 
@@ -140,12 +164,14 @@ Always quote with live `credits(op="estimate")` — never hard-code rates. Prese
 2. **Pre-Pad External References (`M prep-batch --refs` / `M isolate --match-aspect <W>x<H>`):** Match `packed_dims` before feeding product/garment/prop/logo photos to `image_create_edit`.
 3. **Lead-Peak → Chained Identity Lock (`P1` → `P2`):** Edit Lead Shot's clearest `peak` still FIRST (`P1`), visually verify (`view_image`, `high`), snap back with `M lock-kf --precision --auto-scope`, pass **Gate 2**, THEN chain locked `peak` as `@Image2` (`P2`) into any extra anchors or Shots `2..N` (copy ONLY identity/material/markings/outfit from `@Image2`, ZERO pose/angle/blur/lighting/background).
 4. **Lean Reveal-Safe Anchors (`M prep-batch`):** 1 anchor (`peak`, or `t=0` for `ltx_2_5_shot_edit`) on stable/short shots; 2–3 anchors ONLY on reveals, rotations, or occlusion crossings.
-5. **Visual-First Precision Keyframe Snapback (`M lock-kf --precision`):**
-   - **Fast Zero-Box Default (ALL video anchors & Normal stills):** `M lock-kf --precision --auto-scope --original /tmp/job/orig.png --base /tmp/job/orig.png --edited /tmp/job/raw.png --mode <object|surface|lighting> [--retinex-detail] [--occluder-matte /tmp/job/occ.png] --mask-out /tmp/job/cum.png --zoom ./zoom.jpg --heatmap ./heat.png --output ./locked.png --report /tmp/job/rep.json`
-   - **Strict Scoped Mode (Tier A pixel-locked still deliverables or tight LTX hard masks):** Add `--edit-mask`, `--need-mask`, `--focus-mask`, optional `--protect-mask`/`--effect-mask`. Uses harmonic boundary matching + geodesic smooth corridor + guarded 3-level Laplacian + foreground edge spill decontamination (`outside_max_diff == 0`, PNG `<=14.5 MB`). `zoom.jpg` & `heatmap.png` always write even on `HOLD`; on `SCOPE_TOO_TIGHT`, **EXPAND** scope per `expand_scope_px`!
-   - **Staged Pass 2 at Same Instant:** `--base locked_p1.png --original orig.png --parent p1.json --prev-mask cum_p1.png`.
+5. **Visual-First Precision Keyframe Snapback (`M lock-kf --precision`, same solver as the video finish):**
+   - **Default for every anchor and still:** `M lock-kf --precision --auto-scope --original /tmp/job/orig.png --base /tmp/job/orig.png --edited /tmp/job/raw.png --mode object --mask-out /tmp/job/k1/cum.png --zoom /tmp/job/k1/zoom.jpg --heatmap /tmp/job/k1/heat.png --output /tmp/job/k1/locked.png --report /tmp/job/k1/rep.json`. It undoes the image model's small shift, scale and exposure change, keeps the edit with its shadow and glow, and leaves every other byte of the original (`outside_max_diff: 0`). Use a new folder per attempt.
+   - **Two places changed in the raw still?** Point at the right one with `--need-mask` or `--focus-mask` (native-size PNG). Keep a hand or face in front with `--protect-mask` or `--occluder-matte`.
+   - **Exact permission (hard-edged LTX crops, strict still deliverables):** replace `--auto-scope` with `--edit-mask` + `--need-mask`. Nothing outside the edit mask can change. Expand it when the new shape touches its border.
+   - **`--mode lighting` or `--retinex-detail`** for relights and gloss, `--mode quad` for a flat screen or label, `--mode global` when the whole picture may change.
+   - **Second pass on the same instant:** `--base locked_p1.png --original orig.png --parent p1.json --prev-mask cum_p1.png`.
 6. **Verified Guide Dimensions & Order:** Confirm every guide matches `packed_dims` (`<=14.5 MB`), ascending `keyframe_times`, and canonical identity lead before `video_create_edit`.
-7. **Matched Resolution & Same-Instant Windowing:** Upscale 720p takes to match a 1080p/1440p+ master via approved `topaz_proteus_video_upscale` BEFORE `M dual-finish` / `M finish` (`--timing auto`, NEVER ad-hoc `setpts`). On `M cut-windows`, extract `anchor_from_prev` via `M last-frame`.
+7. **Clock and size need no manual work:** `M dual-finish` conforms another length, rate or size to the master by content (never use ad-hoc `setpts` or `scale`). For a 1080p+ hero shot an approved `topaz_proteus_video_upscale` pass on a 720p take still adds real detail. On `M cut-windows`, extract `anchor_from_prev` via `M last-frame`.
 
 ---
 
@@ -165,7 +191,7 @@ Always evaluate this FIRST when geometry and acting stay fixed! Build a versione
 }
 ```
 
-- **All 13 Linear-Light Operators:** `tint` (`color`, opt `amount`, fixed `reference_l`), `hue` (`degrees` ±720, opt `chroma` 0–2 — preserves source color transitions!), `exposure` (`ev` ±8), `shadow` (`ev` 0–8), `balance` (`gains` [r,g,b]), `contrast` (`amount`, `pivot`), `saturation` (`amount`), `filter` (`color`, `amount`), `light` (`color`, `ev`, `strength`, `add`, paired `position`+`radius`, opt `direction` with registered `normals` RGB), **`lift_gamma_gain`** (CDL `lift`±0.5, `gamma` 0.2–4, `gain` 0–4 — HDR-safe!), **`temperature`** (`warmth`±1, `tint`±1 — luminance-preserving white balance!), and **`bloom`** (`threshold` 0.05–1, `radius` 1–96 px, `intensity` 0–2.5, `color` — scoped highlight glow!).
+- **All 12 Linear-Light Operators:** `tint` (`color`, opt `amount`, fixed `reference_l`), `hue` (`degrees` ±720, opt `chroma` 0–2 — preserves source color transitions!), `exposure` (`ev` ±8), `shadow` (`ev` 0–8), `balance` (`gains` [r,g,b]), `contrast` (`amount`, `pivot`), `saturation` (`amount`), `filter` (`color`, `amount`), `light` (`color`, `ev`, `strength`, `add`, paired `position`+`radius`, opt `direction` with registered `normals` RGB), **`lift_gamma_gain`** (CDL `lift`±0.5, `gamma` 0.2–4, `gain` 0–4 — HDR-safe!), **`temperature`** (`warmth`±1, `tint`±1 — luminance-preserving white balance!), and **`bloom`** (`threshold` 0.05–1, `radius` 1–96 px, `intensity` 0–2.5, `color` — scoped highlight glow!).
 - **Group Controls:** `mask` OR `whole: true` (Normal + `--whole` only), `holdout`, `plate`, `span: [start, stop]`, `opacity` (keyable), `stabilize`, `range`, `chroma_range`, `hue_key`, `preserve_glints`, `edge_chroma_px` (2–10 on single opaque `hue` group), and `--chroma-margin` on strict renders. HDR allows `exposure`, `shadow`, `contrast`, and `lift_gamma_gain`.
 - **Fast Local Render:** `M local-fx --mode layers --source /tmp/job/s1.mp4 --recipe /tmp/job/grade.json --scope-mask /tmp/job/scope.npy --need-mask /tmp/job/need.npy [--protect-mask /tmp/job/hands.npy] --strict --archival --out-dir /tmp/job/out_s1` (copy 1–3 preview frames to `./` for Gate 2 before full render!). Single-frame still: pass `--recipe` to `M lock-kf --precision`!
 
@@ -175,38 +201,55 @@ Always evaluate this FIRST when geometry and acting stay fixed! Build a versione
 
 1. **Canonical Cast Sheets + Unique Visible Tags (`<run>/cast/<id>`):** One 2×2 `P_CAST` sheet (`nano-banana-3` 2K) per recurring actor; tag every actor by ONE permanent visible attribute identically across every prompt.
 2. **Staged Multi-Person Painting + `M fuse-keyframes`:** Overlapping actors: paint A → lock → paint B onto A's locked base (`--parent`/`--prev-mask`). Disjoint actors: paint in parallel, lock each, merge via `M fuse-keyframes --base orig.png --edits a.png b.png --masks ma.png mb.png --output fused.png` and re-lock.
-3. **Long-Form Windowing (1–5 Min) + Same-Instant Join:** Parallelize cuts on the SAME engine; split unbroken >10 s (LTX) or >30 s (Seedance) takes via `M cut-windows` → `M last-frame --frame <anchor_from_prev>` → `M stitch-windows --window-audits`.
+3. **Long-Form Windowing (1–5 Min) + Same-Instant Join:** Parallelize cuts on the SAME engine; split unbroken >10 s (LTX) or >30 s (Seedance) takes via `M cut-windows` → `M last-frame --frame <anchor_from_prev>` → `M dual-finish` per window → `M stitch-windows --window-audits` (locked windows join without extra masks).
 4. **Global Restyle / Previs Bypass:** `M finish --global-restyle` keeps 100% candidate pixels (Normal) and remuxes exact verified original audio.
 5. **Versioned Shot Manifests (`<run>/versions/v<N>`):** `M splice --save-manifest versions/v1.json --archival`; single-shot retake/rollback via `--manifest versions/v1.json --edits 4=...`. Stack multi-turn edits on `delivery_lossless.mp4` (`--archival`), never web copies.
 
 ---
 
-## 9. Connected 2-Sandbox Playbook (Clean the sandbox working directory (`./`), Exact Tool Handoffs!)
+## 9. Connected Playbook (Exact Commands and Handoffs)
 
-### Step 1 — Claim Run + Analyze + `M intake` + **Gate 1** (`Sandbox 1`, Part A)
-1. `state ls /miracle-soumya-deepta` + `canvas_read({})` (plus `state cat scope='@org' path='/brands'` if branded). Claim `<run>` = `/miracle-soumya-deepta/<subject>-<4rand>`, save `<run>/setup/canvas` (`placement_kind`, `group`, `raw_group`) and `<run>/input`.
-2. **Tier A (Still):** Inspect via `view_image(resolution="high")`, run Gate 1, skip Step 1.3–1.4.
-3. **Video Tiers B/C/D:** Run `video_audio_analysis(detect_shots=true)` FIRST. Then run **Sandbox 1 (CPU)** with `step1.sh` in `files`: Verified Checkout Block (`/tmp/engine`) → `fetch-asset $state:/assets/<src_id>/url /tmp/job/raw.mp4` → **`M intake --input /tmp/job/raw.mp4 --cut-ms "<start_ms,...>" --normalize auto --out-dir /tmp/job/intake`** → `cp /tmp/job/intake/{cuts_check.jpg,scouts_grid.jpg,intake.json} ./` → `tar -cf ./job_state.tar -C /tmp job`! (Check `intake.json["engine_compatibility"]` for exact per-shot model readiness!)
-4. Inspect `./cuts_check.jpg` & `./scouts_grid.jpg` via `view_image(resolution="high")` on their direct `Uploaded files` URLs, call `sandbox(op="save", project="<run_slug>", files=["job_state.tar"])` + `sandbox(op="stop")`, call `credits(op="estimate")`, and run **Gate 1**!
+### Step 1 — Claim, analyse, intake, **Gate 1** (Sandbox 1)
+1. `state ls /miracle-soumya-deepta` + `canvas_read({})` (plus the `@org` brand kit when branded). Claim `<run>` = `/miracle-soumya-deepta/<subject>-<4rand>`; save `<run>/setup/canvas` and `<run>/input`.
+2. **Still jobs (Tier A):** `view_image(resolution="high")`, Gate 1, go to Step 2.3.
+3. **Video:** `video_audio_analysis(detect_shots=true)` first, then `step1.sh`: bootstrap → `fetch-asset $state:/assets/<src>/url /tmp/job/raw.mp4` → `M intake --input /tmp/job/raw.mp4 --cut-ms "<start_ms,...>" --normalize auto --out-dir /tmp/job/intake` → `cp /tmp/job/intake/{cuts_check.jpg,scouts_grid.jpg,intake.json} ./`. Look at both pictures. `intake.json["engine_compatibility"]` lists which models accept each shot.
+4. Quote and run **Gate 1**.
 
-### Step 2 — `M prep-batch` + Visual-First Precision Anchors + **Gate 2** (`Sandbox 1`, Part B)
-1. **Tier B (Code-only `layers` / deterministic local):** Restore `job_state.tar` (`tar -xf ./job_state.tar -C /tmp`), run `M regions` / `M regions --from-target` / `M track --native`, copy 1–3 preview JPGs to `./`, run **Gate 2**, then render `M local-fx --mode layers --strict --archival` directly — skip Step 3!
-2. **Tiers C/D (Generated Dual / Normal / Locked):** Run any approved `media_extract(segmentation)` or `alpha` (≤1080p) into `raw_group`, then run ONE Sandbox script: restore `job_state.tar` → `fetch-asset` mask/ref URLs into `/tmp/job/` → **`M prep-batch --source /tmp/job/intake/master.mp4 --meta /tmp/job/intake/meta.json --shots <list> --mode <full-frame|window> [--masks K=...] [--protects K=...] [--effects K=...] [--refs ...] --n-anchors <1..3> --out-dir /tmp/job/prep`** → copy ONLY `sK_roi.mp4`, selected `sK_roi_*.png`, and isolated refs into `./` and list in `present` (`group: raw_group`) → `tar -cf ./job_state.tar -C /tmp job` → `sandbox(op="save", project="<run_slug>", files=["job_state.tar"])` → **`sandbox(op="stop")`**!
-3. Generate Lead Shot's `peak` still FIRST (`image_create_edit`, `@Image1 = $state:/assets/<peak_id>/url`, OMIT `aspect_ratio`, `raw_group`, Prompt `P1`). **Inspect visually FIRST (`view_image`, `high`)!** If it looks great, lock with `M lock-kf --precision --auto-scope` (copying ONLY `./zoom.jpg` + `./locked_peak.png`, presenting `locked_peak.png` to `raw_group`), and pass **Gate 2** before chaining locked `peak` as `@Image2` (`P2`) into any extra anchors or Shots `2..N`! Batch-lock any extra anchors in one quick call, present ONLY `locked_*.png` to `raw_group`, and **STOP** before video generation!
+### Step 2 — Shots, one precise anchor, **Gate 2** (Sandbox 1, same script family)
+1. **Code-only (Tier B):** `M regions` / `M regions --from-target` / `M track --native` for masks, 1–3 preview frames to `./`, **Gate 2**, then `M local-fx --mode layers --strict --archival`. Skip Step 3.
+2. **Generated (Tiers C/D):** `M prep-batch --source /tmp/job/intake/master.mp4 --meta /tmp/job/intake/meta.json --shots <list> --mode <full-frame|window> [--masks K=...] [--protects K=...] [--refs ...] --n-anchors <1..3> --out-dir /tmp/job/prep` → `present` only `sK_roi.mp4`, the chosen `sK_roi_*.png` and isolated references in `raw_group`. For window crops or several shots also save `job_state.tar`. Then `op=stop`.
+3. Generate the lead `peak` still first (`image_create_edit`, `@Image1` = the untouched frame, no `aspect_ratio`, prompt `P1`). Look at it (`view_image`, `high`). If it looks right, lock it: `M lock-kf --precision --auto-scope ...` (Section 6, lock 5), look at `zoom.jpg`, present `locked_peak.png`, pass **Gate 2**, and only then chain it as `@Image2` (`P2`) into other anchors or shots.
 
-### Step 3 — Single-Shot Pilot Gate → Remaining Shots (Parallel, Same Latest Engine!) + Optional Topaz Upscale
-1. **Multi-shot jobs (2+ shots): Generate ONE Pilot Shot FIRST** (`video_create_edit`, `reference_video_urls: ["$state:/assets/<s1_roi_id>/url"]`, `reference_image_urls: ["$state:/assets/<locked_peak_id>/url", ...]`, `generate_audio: false`, `raw_group`, exact confirmed latest model). Verify look, original gesture/motion fidelity, and timing. If motion drifted, STOP and fix on that ONE shot before spending on Shots `2..N`!
-2. Once Pilot passes, fire remaining shots IN PARALLEL on the **EXACT SAME latest video model** (`raw_group`). If 720p output feeds a 1080p/1440p+ master, run approved parallel `upscale(type="video", model="topaz_proteus_video_upscale", video_url="$state:/assets/<gen_id>/url", target_resolution=...)` right after!
+### Step 3 — Pilot shot, then the rest
+1. **One response:** `video_create_edit` (`reference_video_urls: ["$state:/assets/<s1_roi>/url"]`, `reference_image_urls: ["$state:/assets/<locked_peak>/url", ...]`, `generate_audio: false`, the exact approved model, `save_to`) and, when it helps, the matte:
+   - **No matte** for one clear object in an otherwise unchanged picture. The engine measures the edit from the take itself.
+   - **Target matte** (`segmentation`, `output: "matte"`, a 1–3 word noun, on the exact shot file) when the target is small, something large crosses it, several things move, or the take also redrew faces or background.
+   - **Protect matte** only when the model redrew a hand, face or hair that passes in front of the edit and it no longer matches. A hard SAM matte is fine, the soft edge is rebuilt from the picture.
+2. Check the pilot for look, original gesture and timing. If motion drifted, stop and fix that ONE shot. Then run the remaining shots IN PARALLEL on the SAME model.
+3. Optional: `upscale(topaz_proteus_video_upscale)` for a 720p take on a 1080p+ hero shot. Without it the engine enlarges, sharpens and regrains the take to match the master.
 
-### Step 4 — `M dual-finish` + `M assemble-both` + **Gate 3 Manto Artifact Review** (`Sandbox 2`)
-1. Open **Sandbox 2 (CPU)**, `sandbox(op="fetch", source={"project": "<run_slug>"})`, and run ONE batched script `step4.sh`: Verified Checkout Block (`/tmp/engine`) → `tar -xf ./job_state.tar -C /tmp` → `fetch-asset` every generated/upscaled candidate into `/tmp/job/gen_sK.mp4` →
-   - **Dual Delivery (Both Normal + Pixel-Locked — Recommended!):**
-     `M dual-finish --source /tmp/job/prep/sK/sK.mp4 --candidate /tmp/job/gen_sK.mp4 --roi-meta /tmp/job/prep/sK/sK_roi_meta.json --target-mask /tmp/job/sam_sK.mp4 [--protect-mask ...] [--effect-mask ...] --id s0K --label "Shot K" --revision v1 --out-dir /tmp/job/dual_sK` *(or pass `--scope-mask`, `--need-mask`, `--focus-mask` directly; auto-heals 1–24 frame spikes via 0-credit bilateral Retinex `heal-frames`!)*
-   - **Single-Mode Fallback:** `M finish --mode direct|window [--global-restyle] --archival` (Normal) or `M smart-seam --strict --archival` + optional `M heal-frames --from-audit` (Locked).
-   - **Dual Full-Cut Assembly:** write `/tmp/job/dual_shots.json` → **`M assemble-both --source /tmp/job/intake/master.mp4 --meta /tmp/job/intake/meta.json --shots-json /tmp/job/dual_shots.json --revision v1 --label "<Subject>" --out-dir /tmp/job/final`** → copy ONLY `dual_triage_*.jpg` (for `view_image`, NOT `present`) and the comparison proxy MP4s from `/tmp/job/final/proxies.json` into `./proxies/` and list ONLY those proxy MP4s in `present` (`group: raw_group`) → `tar -cf ./job_final.tar -C /tmp job`!
-2. Inspect `./dual_triage_*.jpg` via `view_image(resolution="high")` on their direct `Uploaded files` URLs! Save proxy `asset_id` pointers to `<run>/review/v1/proxies` in State.
-3. **Gate 3 (Dual-Variant Manto Artifact Review):** Load `artifact-page-guide`. Run one tiny Sandbox 2 call passing `{path: "urls.json", assets: "$state:<run>/review/v1/proxies"}` in `files` → **`M catalog --clips /tmp/job/final/clips.json --urls ./urls.json --heading "<Subject> · Normal vs Pixel-Locked" --output ./artifact/data.json`** (writes `./artifact/studio.html` + `./artifact/data.json`!). In the NEXT turn, call **`artifact(action="publish", page="artifact/studio.html", data="artifact/data.json", title="<Subject> · Review", summary="Normal vs Pixel-Locked A/B")`** + post fenced `csv` (`Clip,What it shows,Length,Video`). On returned feedback, read with `view_document`, run `M retakes`, and redo ONLY flagged shots.
-4. **Spotless Delivery & Shutdown:** Copy ONLY approved final deliverable(s) (`final_normal_v1.mp4` and/or `final_locked_v1.mp4` + clearly labeled `final_locked_lossless_v1.mp4`) into `./` and `present` into `<run>/setup/canvas` (`group`), save `job_final.tar`, **`sandbox(op="stop")` immediately**, run ONE final `video_audio_analysis` verification on the delivered cut, save `<run>/versions/v1` & `<run>/out`, and report real spend via `credits(op="usage")`!
+### Step 4 — Finish both, look, assemble, **Gate 3** (Sandbox 2)
+1. `step4.sh`: bootstrap → `fetch-asset` the shot, the take and any mattes (or restore `job_state.tar`) →
+   `M dual-finish --source /tmp/job/s1.mp4 --candidate /tmp/job/gen_s1.mp4 [--roi-meta /tmp/job/prep/s1/s1_roi_meta.json] [--target-mask /tmp/job/t.mp4] [--protect-mask /tmp/job/p.mp4] --model <name> --id s01 --label "Shot 1" --revision v1 --out-dir /tmp/job/dual_s1`
+   `--source` is the native shot (`prep/sK/sK.mp4`, or the full-frame clip you sent). The report prints `status`, `look_at`, `seam`, `edit_carried`, `healed_spans`, `exact_audio_match`.
+2. Copy `closeups.jpg` to `./` and look. If only the locked result needs work, rerun with ONE of these (no generation, new `--out-dir`):
+
+| What you see in Pixel-Locked | Control |
+|---|---|
+| An unrelated area came from the take (`analysis.wide_drift: true` is a clue) | add `--target-mask`; or `--margin-px 14`, `--max-grow 80`; or an exact `--scope-mask` |
+| The new object, shadow or glow is cut at a border | `--max-grow 320` (master pixels) |
+| A mirror or floor still shows the old object | `--mirror-reach`, or `--effect-mask` on that surface |
+| A hand or face in front looks redrawn | `--protect-mask` |
+| A faint recolour was partly missed | `--change-threshold 8` |
+| A tint or brightness flip survives in some frames | flips are repaired by themselves; name a stubborn range with `--mend 193-204` (inclusive frames) |
+| Burned-in letters over the edit are damaged | `--preserve-text --caption-band 0.62,0.96` |
+| Action runs early or late | automatic; `--timing uniform` stretches, `--timing exact` keeps frame numbers |
+| The take's own grade or grain is wanted | `--no-grade`, `--no-texture` |
+| A ticket is bound to the older controls | `--classic` (two-pass route with `M heal-frames --from-audit`) |
+
+3. **Assembly.** One shot: `dual_s1/clips.json` and `dual_s1/proxies.json` are ready. Several shots: write `/tmp/job/dual_shots.json` (`{"1": "/tmp/job/dual_s1/dual_report.json", ...}`) → `M assemble-both --source /tmp/job/intake/master.mp4 --meta /tmp/job/intake/meta.json --shots-json /tmp/job/dual_shots.json --revision v1 --label "<Subject>" --out-dir /tmp/job/final`, which writes the same two files in `final/` (a held shot yields a clearly named `--diagnostic` cut instead of nothing).
+4. **Studio.** Copy the MP4s named in `proxies.json` to `./proxies/<key>.mp4`, `present` them in `raw_group`, save their handles under the same keys at `<run>/review/v1/proxies`, then one tiny run with `{path: "urls.json", assets: "$state:<run>/review/v1/proxies"}` in `files`: `M catalog --clips /tmp/job/dual_s1/clips.json --urls ./urls.json --heading "<Subject> · Normal vs Pixel-Locked" --output ./artifact/data.json`. It writes `./artifact/studio.html` and `./artifact/data.json`. Next turn: `artifact(action="publish", page="artifact/studio.html", data="artifact/data.json", title="<Subject> · Review", summary="Normal vs Pixel-Locked")` + the Gate 3 `csv`.
+5. **Deliver.** `present` the approved web file(s) and the clearly named lossless master in `group`, `op=stop`, one closing `video_audio_analysis` on the delivered cut, save `<run>/versions/v1` and `<run>/out`, report real spend with `credits(op="usage")`.
 
 ---
 
@@ -219,11 +262,11 @@ Apply Gate 1 choices first; model names below are eligible latest options, never
 | **1** | **Moving Objects / Animals / Reveals / Big Swaps** | `M intake` → `M prep-batch --mode full-frame` → NB3/`seedream-5-5` 2K (`P1`→`P2`, `--auto-scope`) → Pilot then Batch on `seedance_2_6` / `seedance_2_5` / `seedance_2_5_flash`+Topaz / `happywan_preview` / `wan_3_0_prime` / live-schema `muse_video_2` V2V | **`M dual-finish`** (Normal + Pixel-Locked!) |
 | **2** | **Viggle Multi-Person Remake (2–10 Actors)** | `P_CAST` 2×2 sheets + Unique Tags (+ `M sketch`) → staged / `M fuse-keyframes` → `seedance_2_6` / `seedance_2_5` / `seedance_2_5_flash`+Topaz / `ltx_2_5_shot_edit` | `M dual-finish` / `M finish --mode direct` |
 | **3** | **Static/Gentle Object, Wardrobe or Garment Print** | Recolor: `M local-fx --mode layers` or `tint` (0 video cr). Folding cloth print: `M local-fx --mode garment --mesh` (0 video cr). New drape ≤10 s: `M prep-batch --refs` + NB3/`seedream-5-5` + `--auto-scope` → `ltx_2_5_shot_edit` | `M local-fx` / `M dual-finish` |
-| **4** | **Faraway / Tiny Target in Wide or 4K Shot** | `M prep-batch --mode window --follow --margin 112 --max-short 720 --force-ar 16:9` → NB3 2K (`--auto-scope`) → `ltx_2_5_shot_edit` 720p | `M dual-finish --mode window` / `--feather 56` |
-| **5** | **Burned-In Subtitles / UI / Foreground Hands** | `M prep-batch --masks --protects` → NB3 2K (`--auto-scope [--occluder-matte]`) → `ltx_2_5_shot_edit` / `seedance_2_6` / `seedance_2_5` | `M dual-finish` (edge-decontaminated holdout!) |
+| **4** | **Faraway / Tiny Target in Wide or 4K Shot** | `M prep-batch --mode window --follow --margin 112 --max-short 720 --force-ar 16:9` → NB3 2K (`--auto-scope`) → `ltx_2_5_shot_edit` 720p | `M dual-finish --roi-meta` |
+| **5** | **Burned-In Subtitles / UI / Foreground Hands** | `M prep-batch --masks --protects` → NB3 2K (`--auto-scope [--occluder-matte]`) → `ltx_2_5_shot_edit` / `seedance_2_6` / `seedance_2_5` | `M dual-finish --preserve-text [--protect-mask]` |
 | **6** | **Previs-to-Live-Action / Anime / Global Restyle** | `P_CAST`/`P7` → `M prep-batch --mode full-frame` → `seedance_2_6`/`seedance_2_5`/`happywan_preview`/`ltx_2_5_shot_edit` (or 16:9/9:16 `gemini-omni-1.2-flash`; opt-in `muse_video_2` rebuild!) | `M finish --global-restyle` (separate take for Muse) |
 | **7** | **Long-Form (1–5 Min) & >30 s Unbroken Takes** | Parallel cut-aligned shots (same engine!) OR `M cut-windows` → `M last-frame --frame <anchor_from_prev>` → `M stitch-windows --window-audits` | `M assemble-both` + verified exact audio |
-| **8** | **Glass / Transparency / Mirrors / Reflections / Shadows** | Measured glass: `M local-fx --mode glass --transmission-map --refraction` (0 video cr). Planar mirror: `--mode reflection`. Shadow: `--mode shadow`. Dynamic glass swap: `--margin-px 28..40` + `P1`/`P3` → `seedance_2_6`/`seedance_2_5`/`happywan_preview`/`seedance_2_5_flash`+Topaz → **`M dual-finish`** (auto harmonic match + 0-credit `heal-frames`!) | `M local-fx` / `M dual-finish` |
+| **8** | **Glass / Transparency / Mirrors / Reflections / Shadows** | Measured glass: `M local-fx --mode glass --transmission-map --refraction` (0 video cr). Planar mirror: `--mode reflection`. Shadow: `--mode shadow`. Dynamic glass swap: `--margin-px 28..40` + `P1`/`P3` → `seedance_2_6`/`seedance_2_5`/`happywan_preview`/`seedance_2_5_flash`+Topaz → **`M dual-finish --mirror-reach`** (flips are repaired by themselves) | `M local-fx` / `M dual-finish` |
 | **9** | **Object Removal (+ Shadows & Reflections)** | Planar static: NB3 `P5` + `M local-fx --mode cleanplate` (0 video cr). Dynamic: clean KFs → `seedance_2_6` / `seedance_2_5` / `ltx_2_5_shot_edit` | `M local-fx` / `M dual-finish` |
 | **10** | **Move / Drag / Relocate 2D Object** | Level-2 `M sketch` dashed-circle+arrow (`P_SKETCH`) OR SAM + `P5` rough paste ≤720p → `ltx_2_5_compositing` (NO prompt!) | `M finish --mode direct` / `--mode window` |
 | **11** | **Exact In-Scene Text / Logos / Curved Packaging / Localize** | Planar: `M sketch --coords-out` + RGBA + `M local-fx --mode decal --track-quad` (0 video cr). Curved/packaging: NB3 (`P_WRAP`) or `ideogram-v4.6` (`P4`) + `--auto-scope` → `ltx_2_5_shot_edit` | `M local-fx` / `M dual-finish` |
@@ -243,16 +286,22 @@ Apply Gate 1 choices first; model names below are eligible latest options, never
 
 ## 11. One-Step Failure-Recovery Playbook
 
-| Symptom | Exact Cause | Immediate 1-Step Fix |
+| Symptom | Cause | One fix |
 |---|---|---|
-| `unsupported file type 'application/x-ndjson'` | Tried to fetch sandbox `.jsonl` inventory URL. | NEVER fetch `.jsonl`! Keep engine in `/tmp/engine` & scratch in `/tmp/job`, copy ONLY 1–3 JPGs to `./`, and call `view_image` on their direct `Uploaded files` URLs! |
-| Sandbox file missing after restart or `present` fails | Saved `/tmp` path directly (only the sandbox working directory (`./`) is saved/presented). | Always `tar -cf ./job_state.tar -C /tmp job` before `op=save`, `tar -xf ./job_state.tar -C /tmp` after `op=fetch`, and `cp` files into `./` before `present` or `artifact`! |
-| Visually great anchor or shot flagged `HOLD` by metric | Heuristic tripped on mild bounce/reflection or benign motion. | Eyes win! Visually verify via `view_image`; if it looks clean, ACCEPT IT (use `--auto-scope` for anchors, `--diagnostic` if assembling a `HOLD` metric shot) — NEVER rerun a great output! |
-| `Witness outside explicit permission` or numpy shape crash | Hand-built mask misaligned with `scope`. | Use `M dual-finish --target-mask ...` OR `M regions --from-target target.npy --protect-mask guard.npy --margin-px 28`! |
-| Real visible 1–12 frame flicker / tint bleed on glass | Video model flickered tint onto pane for a few frames. | Do NOT regenerate video! Run `M heal-frames --from-audit out/audit.json --mode chroma --strict --archival` (or let `M dual-finish` auto-heal it) — 0 video credits, ~3 seconds! |
-| Pilot shot loses original gestures / motion | Model drifted motion or prompt over-constrained pose. | STOP before Shots `2..N`! Tighten `P3` `PRESERVE` clause or switch Pilot to `ltx_2_5_shot_edit` / `seedance_2_6` / `seedance_2_5` / `wan_3_0_prime` with user confirmation. |
-| `muse_video_2` returns `does not support video-to-video` | V2V not yet enabled in live session schema. | Check live tool schema BEFORE calling; switch immediately to `seedance_2_6` / `seedance_2_5` / `seedance_2_5_flash`+Topaz / `happywan_preview` / `ltx_2_5_shot_edit` (or `operation: rebuild`). |
-| `MIXED_ENGINES` error in `M splice` | Different shots rendered on different video models. | Keep ONE engine per scene (or pass `--allow-mixed-engines` only when explicitly approved). |
+| `unsupported file type 'application/x-ndjson'` | A sandbox `.jsonl` inventory link was opened. | Open only the direct picture URLs under `Uploaded files` with `view_image`. |
+| File missing after a restart, or `present` fails | It was left in `/tmp`. | Copy to `./` before `present`; carry jobs over with `job_state.tar`. |
+| `The target file is a colour cutout, not a matte` | `segmentation` ran with its default output. | Request it again with `output: "matte"`, or drop the matte. |
+| `matte covers ... Extract it from this exact shot file` | The matte was made from another clip or the whole film. | Extract from the shot you finish. |
+| `The candidate shows no coherent change` | Wrong file, or the model returned the source. | Check the take asset; if it really is unchanged, the prompt or anchor failed. |
+| `Candidate aspect changed` | The model reframed the shot. | Finish with the matching crop, or ask for the source aspect again. |
+| `EDIT_NOT_APPLIED` | The matte points at the wrong thing. | Rerun without the matte or with a better noun. |
+| Great looking still or shot with a hint or an old-style `HOLD` | A heuristic noticed light bounce or motion. | Eyes win: accept it (`--diagnostic` lets a held shot into a review cut). |
+| `Witness outside explicit permission`, mask shape error | Hand-built masks do not line up. | Use `M dual-finish` with one matte, or `M regions --from-target`. |
+| Flicker or tint on a pane for some frames | The model flipped colour. | Repaired automatically in both results; else `--mend A-B`. Never regenerate for it. |
+| Pilot lost gestures or motion | The prompt over-constrained the pose or the model drifts. | Stop before shots `2..N`; tighten `PRESERVE` in `P3` or switch model with the user's yes. |
+| `muse_video_2` answers `does not support video-to-video` | V2V is not live in this session's schema. | Check the live schema first; use another V2V model or `operation: rebuild`. |
+| `MIXED_ENGINES` in assembly | Shots of one scene used different models. | Keep one engine, or pass `--allow-mixed-engines` after approval. |
+| Sandbox closed in the middle | Idle limit or credits. | Start `step.sh` again: bootstrap, `fetch-asset`, continue. Nothing paid is lost. |
 
 ---
 
@@ -279,10 +328,10 @@ Apply Gate 1 choices first; model names below are eligible latest options, never
 
 ## 13. State Layout
 
-All project state lives under `<run>` = `/miracle-soumya-deepta/<subject>-<4rand>` (object-keyed; media as `$state:/assets/<id>/url`, `save_to` on generations; never commit job media/links to Git):
+Everything lives under `<run>` = `/miracle-soumya-deepta/<subject>-<4rand>` (object-keyed; media as `$state:/assets/<id>/url`, `save_to` on every generation; job media and links never go to Git):
 - `<run>/about` (title, version, tier, status) · `<run>/input/{request, clip, references, answers/{preservation, generation}}`
 - `<run>/setup/{release, canvas, image_model, brand}` · `<run>/source/{analysis, shot_map, metadata}`
 - `<run>/brief/<shot>` · `<run>/route/<shot>` · `<run>/estimate/<shot>` · `<run>/cast/<id>`
-- `<run>/layers/<shot>/recipe` · `<run>/locks/<shot>` · `<run>./<shot>/anchors/<frame>/<pass>`
-- `<run>./<shot>/<take>/{roi_meta, video, dual_report}` · `<run>/qa/<shot>/<take>` · `<run>/repairs/<shot>/<attempt>`
-- `<run>/review/<version>/{proxies, publications, feedback}` · `<run>/versions/<version>` (both `normal` & `locked` masters + manifests) · `<run>/out`
+- `<run>/layers/<shot>/recipe` · `<run>/locks/<shot>` · `<run>/work/<shot>/anchors/<frame>/<pass>`
+- `<run>/work/<shot>/<take>/{shot, video, matte, protect, dual_report}` · `<run>/qa/<shot>/<take>` · `<run>/repairs/<shot>/<attempt>`
+- `<run>/review/<version>/{proxies, publications, feedback}` · `<run>/versions/<version>` (both `normal` and `locked` masters + manifests) · `<run>/out`

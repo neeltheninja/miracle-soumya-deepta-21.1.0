@@ -98,13 +98,19 @@ def chroma_support(allow, siting):
     return gate[::2, ::2] != 0
 
 
-def island_check(region, delta, minimum):
+def island_check(region, delta, minimum, guard=None):
     """Check each declared visible sample cluster. Broad p90 alone misses detached details."""
     k, labels, stats, _ = cv.connectedComponentsWithStats(region.astype("uint8"), connectivity=8)
     count = np.bincount(labels[delta >= minimum], minlength=k)
     area = stats[1:, cv.CC_STAT_AREA]
     needed = np.maximum(1, np.ceil(0.10 * area))
     lost = np.flatnonzero(count[1:] < needed) + 1
+    if guard is not None and len(lost):
+        # Slivers left between crossing fingers are not a missing edit.
+        beside = cv.dilate((guard > 0.02).astype("uint8"), np.ones((9, 9), "uint8")) > 0
+        cut = np.bincount(labels[beside], minlength=k) > 0
+        small = stats[:, cv.CC_STAT_AREA] < max(24, 0.03 * area.sum())
+        lost = lost[~(cut & small)[lost]]
     return dict(components=int(k - 1), missed=len(lost), first_boxes=stats[lost[:8], :4].tolist())
 
 

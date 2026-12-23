@@ -999,7 +999,9 @@ usage: miracle dual-finish [-h] --source SOURCE --out-dir OUT_DIR
                            [--no-grade] [--match-grade] [--preserve-text]
                            [--mirror-reach] [--full-frame-cand]
                            [--retinex-detail] [--allow-resize]
-                           [--no-harmonize] [--no-auto-heal]
+                           [--no-harmonize] [--no-auto-heal] [--classic]
+                           [--no-bend] [--no-texture] [--workers WORKERS]
+                           [--max-grow MAX_GROW] [--model MODEL] [--mend MEND]
                            [--caption-band CAPTION_BAND] [--feather FEATHER]
                            [--push PUSH] [--reach REACH] [--taper TAPER]
                            [--scope-taper SCOPE_TAPER]
@@ -1053,6 +1055,13 @@ options:
   --allow-resize
   --no-harmonize
   --no-auto-heal
+  --classic
+  --no-bend
+  --no-texture
+  --workers WORKERS
+  --max-grow MAX_GROW
+  --model MODEL
+  --mend MEND
   --caption-band CAPTION_BAND
   --feather FEATHER
   --push PUSH
